@@ -535,8 +535,11 @@ public final class EventController {
         }
     }
 
-    /// Step 6: 按 {cursor} 偏移移动光标并解除注入状态。
+    /// Step 6: 播放成功提示音，按 {cursor} 偏移移动光标并解除注入状态。
     private func finishInjection(cursorOffset: Int, triggerChar: Character?, textLength: Int) {
+        // 写入流程走到这里说明展开已落地，提示音放在主队列上由 AppKit 播放。
+        ExpansionSound.playIfEnabled()
+
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
             guard let self = self else { return }
             if cursorOffset >= 0 {

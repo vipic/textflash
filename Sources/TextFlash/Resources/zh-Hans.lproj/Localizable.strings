@@ -39,6 +39,9 @@
 "settings.timing.subtitle" = "部分聊天应用处理删除较慢；增加等待时间可减少错位替换。";
 "settings.timing.delay" = "每字符等待 %.0f ms";
 "settings.timing.effective" = "例如 3 字符缩写约等待 %.0f ms";
+"settings.sound.title" = "完成提示音";
+"settings.sound.subtitle" = "文本展开成功后播放内置提示音，便于确认替换已生效。";
+"settings.sound.toggle" = "播放提示音";
 "settings.unicodeApps.title" = "Unicode 输入应用";
 "settings.unicodeApps.subtitle" = "列表中的应用会改用 Unicode 输入，绕过常规辅助功能文本写入。";
 "settings.unicodeApps.manage" = "管理";

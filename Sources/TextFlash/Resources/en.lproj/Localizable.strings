@@ -39,6 +39,9 @@
 "settings.timing.subtitle" = "Some chat apps process deletion slowly. Increase this delay if replacements appear shifted.";
 "settings.timing.delay" = "%.0f ms per character";
 "settings.timing.effective" = "A 3-character abbreviation waits about %.0f ms";
+"settings.sound.title" = "Completion Sound";
+"settings.sound.subtitle" = "Play the built-in chime after a successful expansion so you know the replacement landed.";
+"settings.sound.toggle" = "Play sound";
 "settings.unicodeApps.title" = "Unicode Input Apps";
 "settings.unicodeApps.subtitle" = "Apps in this list use Unicode input instead of standard Accessibility text insertion.";
 "settings.unicodeApps.manage" = "Manage";

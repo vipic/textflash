@@ -27,6 +27,7 @@ CGEvent tap（只订阅 keyDown）
   → discardMarkedText()（清输入法组合）+ 5ms 等待
   → 按缩写长度发送退格，等待 max(20ms, 字符数 × 每字符延迟)
   → 写入展开文本：优先 Accessibility，必要时（或预判不兼容）改用 Unicode 键盘事件
+  → 按设置播放内置提示音（打包音效，默认开启）
   → 20ms 后按 {cursor} 偏移发送左箭头，解除 isInjecting
 ```
 
@@ -84,6 +85,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
 | `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20，界面范围 5–80 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
+| `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
 | `TextFlashUnicodeBundleIDs` | 强制 Unicode 输入的应用 bundle id 列表（含自动学习结果） |
 | `TextFlashLastUpdateCheck` | 上次检查更新时间（24 小时间隔） |
@@ -105,7 +107,7 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 | 窗口 | 默认尺寸 | 说明 |
 | --- | --- | --- |
 | 片段管理 | 1040×640（最小 900×560） | 分组侧栏 + 片段列表 + 详情，支持导入导出与搜索 |
-| 设置 | 宽 620，高按内容自适应 | 语言、开机启动、触发边界、替换时序、Unicode 应用、权限、排除应用、版本 |
+| 设置 | 宽 620，高按内容自适应 | 语言、开机启动、触发边界、替换时序、完成提示音、Unicode 应用、权限、排除应用、版本 |
 | 关于 | 320×300 | 版本、构建号、说明 |
 | 更新 | 420 宽自适应 | 检查/下载/安装/错误状态 |
 | 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写、事件日志尾部 |
@@ -118,6 +120,7 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 
 - 颜色字面量统一收敛到 `UI/SoftTheme.swift`；`mise run lint:design` 会拒绝其他文件里的 `Color(red:` / `Color(.sRGB`。
 - 中英文案在 `Resources/zh-Hans.lproj` 与 `Resources/en.lproj`，通过 `L10n.t` / `L10n.f` 读取；语言切换不需要重启应用窗口。
+- 展开提示音为自制 WAV（`Resources/Sounds/ExpansionSuccess.wav`），经 `AppResourceBundle` 加载；SwiftPM `.process` 会把它平铺到资源包根目录。
 - `AppResourceBundle` 自行定位 `TextFlash_TextFlash.bundle`，打包后的 `.app` 中禁止触发 `Bundle.module`（其回退路径指向开发者 `~/Documents`，会触发 TCC 弹窗）。
 
 ## 版本与更新

@@ -55,6 +55,7 @@ enum AppSettingsKeys {
     static let language = "TextFlashAppLanguage"
     static let deletionDelay = "TextFlashDeletionSettleDelayPerCharacter"
     static let triggerMatchingMode = "TextFlashTriggerMatchingMode"
+    static let playExpansionSound = "TextFlashPlayExpansionSound"
     static let excludedBundleIDs = "TextFlashExcludedBundleIDs"
     static let unicodeInputBundleIDs = "TextFlashUnicodeBundleIDs"
 }
@@ -80,6 +81,11 @@ final class AppSettings: ObservableObject {
             NotificationCenter.default.post(name: .textFlashTriggerMatchingModeDidChange, object: self)
         }
     }
+    @Published var playExpansionSound: Bool {
+        didSet {
+            UserDefaults.standard.set(playExpansionSound, forKey: AppSettingsKeys.playExpansionSound)
+        }
+    }
 
     private init() {
         let stored = UserDefaults.standard.string(forKey: AppSettingsKeys.language)
@@ -88,6 +94,7 @@ final class AppSettings: ObservableObject {
         deletionSettleDelayPerCharacter = storedDelay ?? 20
         let storedTriggerMode = UserDefaults.standard.string(forKey: AppSettingsKeys.triggerMatchingMode)
         triggerMatchingMode = storedTriggerMode.flatMap(TriggerMatchingMode.init(rawValue:)) ?? .anywhere
+        playExpansionSound = UserDefaults.standard.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true
     }
 }
 

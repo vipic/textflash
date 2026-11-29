@@ -16,7 +16,7 @@
 | `Utils/UpdateInstallScriptBuilder.swift` | 安装脚本写死 bundle id `com.nekutai.textflash`，并在 designated requirement 不一致时只放行双方 Authority 均为 `Nekutai` 的证书轮换 | 更换作者证书名称后需同步修改，否则自动更新会被拒绝 |
 | `UI/DebugPanel.swift` | 事件日志固定读取 `/tmp/textflash_events.log` | 当前 `EventController` 不再写入该文件，面板通常显示“暂无日志”；固定世界可写临时路径也不适合存放任何敏感内容 |
 | `Utils/AppVersionInfo.swift` | 生成值 `0.0.0-dev` 视为占位，显示回退到 bundle 版本，再回退 `0.1.0` | 占位字符串变更会影响 `MenuBarManager`、`UpdateChecker` 的开发版判定 |
-| `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh` | 调整资源或最低系统版本要同步脚本与验收 |
+| `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh`、`ExpansionSuccess.wav` | 调整资源或最低系统版本要同步脚本与验收 |
 
 ## 按场景定制
 

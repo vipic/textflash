@@ -25,6 +25,7 @@ struct SettingsView: View {
                     launchSection
                     triggerModeSection
                     timingSection
+                    soundSection
                     unicodeAppsSection
                     permissionSection
                     exclusionSection
@@ -216,6 +217,17 @@ struct SettingsView: View {
                     .foregroundColor(.secondary)
                     .monospacedDigit()
             }
+        }
+    }
+
+    private var soundSection: some View {
+        SettingsSection(
+            icon: "speaker.wave.2",
+            title: L10n.t("settings.sound.title"),
+            subtitle: L10n.t("settings.sound.subtitle")
+        ) {
+            Toggle(L10n.t("settings.sound.toggle"), isOn: $settings.playExpansionSound)
+                .toggleStyle(.switch)
         }
     }
 
