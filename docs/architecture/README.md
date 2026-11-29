@@ -120,7 +120,7 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 
 - 颜色字面量统一收敛到 `UI/SoftTheme.swift`；`mise run lint:design` 会拒绝其他文件里的 `Color(red:` / `Color(.sRGB`。
 - 中英文案在 `Resources/zh-Hans.lproj` 与 `Resources/en.lproj`，通过 `L10n.t` / `L10n.f` 读取；语言切换不需要重启应用窗口。
-- 展开提示音为自制 WAV（`Resources/Sounds/ExpansionSuccess.wav`），经 `AppResourceBundle` 加载；SwiftPM `.process` 会把它平铺到资源包根目录。
+- 展开提示音为自制 WAV（`Resources/Sounds/ExpansionSuccess.wav`），经 `AppResourceBundle` 加载；SwiftPM `.process` 会把它平铺到资源包的 `Contents/Resources` 根目录。
 - `AppResourceBundle` 自行定位 `TextFlash_TextFlash.bundle`，打包后的 `.app` 中禁止触发 `Bundle.module`（其回退路径指向开发者 `~/Documents`，会触发 TCC 弹窗）。
 
 ## 版本与更新

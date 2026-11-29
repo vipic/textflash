@@ -18,7 +18,7 @@ executable="$app_dir/Contents/MacOS/TextFlash"
 icon="$app_dir/Contents/Resources/AppIcon.icns"
 resources="$app_dir/Contents/Resources/TextFlash_TextFlash.bundle"
 tools="$app_dir/Contents/Resources/Tools"
-sound="$resources/ExpansionSuccess.wav"
+sound="$resources/Contents/Resources/ExpansionSuccess.wav"
 
 [[ -f "$plist" ]] || fail "缺少 Info.plist：$plist"
 [[ -x "$executable" ]] || fail "缺少可执行文件：$executable"
