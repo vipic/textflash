@@ -6,12 +6,17 @@ import AppKit
 struct SnippetManagerView: View {
     @ObservedObject var manager: SnippetManager
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
+    @ObservedObject private var settings = AppSettings.shared
+    @FocusState private var searching: Bool
+    @State private var feedback: String?
     @State private var groupNameInput: String = ""
     @State private var showNewGroupAlert = false
     @State private var showRenameGroupAlert = false
     @State private var renameTarget: SnippetGroup?
     @State private var pendingGroupDeletion: SnippetGroup?
     @State private var pendingSnippetDeletion: PendingSnippetDeletion?
+    @State private var multipleIDs: Set<UUID> = []
+    @State private var confirmBatchDeletion = false
     @State private var pendingImportedGroups: [SnippetGroup]?
     @State private var importExportError: String?
     @State private var isImporting = false
@@ -54,11 +59,22 @@ struct SnippetManagerView: View {
             }
             .padding(.top, 16)
         }
-        .frame(minWidth: 900, idealWidth: 1040, minHeight: 560, idealHeight: 640)
+        .frame(minWidth: 960, idealWidth: 1040, minHeight: 560, idealHeight: 640)
         .preferredColorScheme(.light)
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAccessibilityPermission()
+        }
+        .onChange(of: manager.filteredSnippetItems.map(\.id)) { visible in
+            multipleIDs.formIntersection(visible)
+        }
+        .onChange(of: manager.selectedGroupID) { _ in multipleIDs.removeAll() }
+        .alert(L10n.f("snippet.deleteBatch", multipleIDs.count), isPresented: $confirmBatchDeletion) {
+            Button(L10n.t("common.cancel"), role: .cancel) {}
+            Button(L10n.t("common.delete"), role: .destructive) { manager.deleteSnippets(ids: multipleIDs); multipleIDs.removeAll() }
+        }
+        .onChange(of: manager.searchQuery) { _ in
+            if !manager.filteredSnippetItems.contains(where: { $0.id == manager.selectedSnippetID }) { manager.selectedSnippetID = nil }
         }
         .sheet(isPresented: Binding(
             get: { manager.editMode != .inactive },
@@ -142,6 +158,7 @@ struct SnippetManagerView: View {
                     // 覆盖前自动备份当前片段，导入失败可恢复
                     try SnippetBackupArchiver.backupCurrentSnippets()
                     try manager.replaceAllGroups(groups)
+                    feedback = L10n.t("snippet.imported")
                 } catch {
                     importExportError = error.localizedDescription
                 }
@@ -152,7 +169,7 @@ struct SnippetManagerView: View {
             Text(L10n.f("snippets.import.message", pendingImportedGroups?.count ?? 0, count))
         }
         .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(
-            get: { manager.operationErrorMessage != nil },
+            get: { manager.editMode == .inactive && manager.operationErrorMessage != nil },
             set: { if !$0 { manager.operationErrorMessage = nil } }
         )) {
             Button(L10n.t("common.confirm"), role: .cancel) { manager.operationErrorMessage = nil }
@@ -176,10 +193,26 @@ struct SnippetManagerView: View {
 
             Spacer(minLength: 16)
 
+            if let feedback {
+                Text(feedback).font(.caption).foregroundColor(GlassPalette.secondaryText)
+                    .task(id: feedback) { do { try await Task.sleep(nanoseconds: 3_000_000_000); self.feedback = nil } catch {} }
+            }
             searchField
                 .frame(minWidth: 280, idealWidth: 420, maxWidth: 520)
 
             HStack(spacing: 6) {
+                toolbarIcon("folder", help: L10n.t("backup.open")) {
+                    do { try SnippetBackupArchiver.openDirectory() } catch { importExportError = error.localizedDescription }
+                }
+                Menu {
+                    Button(L10n.t("menu.settings")) { AppDelegate.shared?.openSettingsWindow() }
+                    Button(L10n.t("menu.about")) { AppDelegate.shared?.showAbout() }
+                    Divider()
+                    Button(L10n.t("menu.quit")) { NSApp.terminate(nil) }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel(L10n.t("menu.more"))
+                .help(L10n.t("menu.more"))
                 toolbarIcon("square.and.arrow.down", help: L10n.t("snippets.toolbar.import")) {
                     importSnippets()
                 }
@@ -190,6 +223,7 @@ struct SnippetManagerView: View {
                 toolbarIcon("plus", help: L10n.t("snippets.toolbar.newSnippet"), prominent: true) {
                     createSnippet()
                 }
+                .keyboardShortcut("n")
             }
         }
         .padding(.horizontal, 16)
@@ -203,11 +237,13 @@ struct SnippetManagerView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
+            Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+                .buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel(L10n.t("snippets.search.placeholder"))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(GlassPalette.mutedText)
 
             TextField(L10n.t("snippets.search.placeholder"), text: $manager.searchQuery)
+                .focused($searching)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundColor(GlassPalette.primaryText)
@@ -314,6 +350,12 @@ struct SnippetManagerView: View {
                     ForEach(manager.groups) { group in
                         groupRow(group)
                             .contextMenu { groupContextMenu(group) }
+                            .draggable("group:\(group.id)")
+                            .dropDestination(for: String.self) { values, _ in
+                                guard let source = manager.groups.firstIndex(where: { "group:\($0.id)" == values.first }), let target = manager.groups.firstIndex(where: { $0.id == group.id }), source != target else { return false }
+                                manager.moveGroup(from: IndexSet(integer: source), to: target + (source < target ? 1 : 0))
+                                return true
+                            }
                     }
                 }
             }
@@ -381,6 +423,9 @@ struct SnippetManagerView: View {
 
     @ViewBuilder
     private func groupContextMenu(_ group: SnippetGroup) -> some View {
+        if let index = manager.groups.firstIndex(where: { $0.id == group.id }) {
+            reorderActions(index: index, count: manager.groups.count) { dest in manager.moveGroup(from: IndexSet(integer: index), to: dest) }
+        }
         Button(L10n.t("common.rename")) {
             renameTarget = group
             groupNameInput = group.name
@@ -433,7 +478,14 @@ struct SnippetManagerView: View {
                         let nextSelected = index + 1 < items.count && manager.selectedSnippetID == items[index + 1].snippet.id
                         VStack(spacing: 0) {
                             snippetRow(item)
+                                .simultaneousGesture(TapGesture(count: 2).onEnded { manager.editMode = .existing(item.snippet) })
                                 .contextMenu { snippetContextMenu(item.snippet, groupID: item.groupID) }
+                                .draggable("snippet:\(item.id)")
+                                .dropDestination(for: String.self) { values, _ in
+                                    guard let group = manager.groups.first(where: { $0.id == item.groupID }), let source = group.snippets.firstIndex(where: { "snippet:\($0.id)" == values.first }), let target = group.snippets.firstIndex(where: { $0.id == item.id }), source != target else { return false }
+                                    manager.moveSnippet(from: IndexSet(integer: source), to: target + (source < target ? 1 : 0), inGroup: group.id)
+                                    return true
+                                }
                             if index != items.indices.last {
                                 Divider()
                                     .overlay(GlassPalette.border)
@@ -455,10 +507,17 @@ struct SnippetManagerView: View {
 
     private func snippetRow(_ item: SnippetManager.SnippetListItem) -> some View {
         let snippet = item.snippet
-        let selected = manager.selectedSnippetID == snippet.id
+        let selected = multipleIDs.isEmpty ? manager.selectedSnippetID == snippet.id : multipleIDs.contains(snippet.id)
 
         return Button {
-            manager.selectedSnippetID = snippet.id
+            if NSEvent.modifierFlags.contains(.command) {
+                if multipleIDs.isEmpty, let first = manager.selectedSnippetID { multipleIDs.insert(first) }
+                if !multipleIDs.insert(snippet.id).inserted { multipleIDs.remove(snippet.id) }
+                if multipleIDs.count <= 1 { manager.selectedSnippetID = multipleIDs.first; multipleIDs.removeAll() }
+            } else {
+                multipleIDs.removeAll()
+                manager.selectedSnippetID = snippet.id
+            }
         } label: {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
@@ -497,6 +556,9 @@ struct SnippetManagerView: View {
 
     @ViewBuilder
     private func snippetContextMenu(_ snippet: Snippet, groupID: UUID) -> some View {
+        if let group = manager.groups.first(where: { $0.id == groupID }), let index = group.snippets.firstIndex(where: { $0.id == snippet.id }) {
+            reorderActions(index: index, count: group.snippets.count) { dest in manager.moveSnippet(from: IndexSet(integer: index), to: dest, inGroup: groupID) }
+        }
         Button(L10n.t("common.edit")) {
             manager.editMode = .existing(snippet)
         }
@@ -506,11 +568,22 @@ struct SnippetManagerView: View {
         }
     }
 
+    @ViewBuilder private func reorderActions(index: Int, count: Int, move: @escaping (Int) -> Void) -> some View {
+        Button(L10n.t("order.up")) { move(index - 1) }.disabled(index == 0)
+        Button(L10n.t("order.down")) { move(index + 2) }.disabled(index + 1 == count)
+        Divider()
+    }
+
     // MARK: - Detail
 
     @ViewBuilder
     private var detailPanel: some View {
-        if let sid = manager.selectedSnippetID,
+        if multipleIDs.count > 1 {
+            VStack(spacing: 12) {
+                Text(L10n.f("snippets.count", multipleIDs.count))
+                Button(L10n.t("common.delete"), role: .destructive) { confirmBatchDeletion = true }.keyboardShortcut(.delete, modifiers: .command).disabled(searching)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let sid = manager.selectedSnippetID,
            let snippet = manager.groups.lazy.flatMap(\.snippets).first(where: { $0.id == sid }) {
             snippetDetail(snippet)
         } else {
@@ -543,6 +616,7 @@ struct SnippetManagerView: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(GlassPalette.border))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("e")
                 .help(L10n.t("snippets.detail.editHelp"))
             }
             .padding(18)
@@ -565,8 +639,21 @@ struct SnippetManagerView: View {
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(GlassPalette.border))
                     }
 
-                    HStack {
-                        MetricTile(title: L10n.t("snippets.detail.trigger"), value: snippet.abbreviation)
+                    if let group = manager.groups.first(where: { $0.snippets.contains(where: { $0.id == snippet.id }) }) {
+                        DetailField(label: L10n.t("edit.group"), value: group.name)
+                        if let updatedAt = snippet.updatedAt {
+                            DetailField(label: L10n.t("snippet.updated"), value: updatedAt.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        HStack {
+                            Button(L10n.t("snippet.copy")) {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(snippet.expandedText, forType: .string)
+                                feedback = L10n.t("snippet.copied")
+                            }
+                            Button(L10n.t("common.delete"), role: .destructive) { pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: group.id) }
+                                .keyboardShortcut(.delete, modifiers: .command)
+                                .disabled(searching)
+                        }
                     }
                 }
                 .padding(18)
@@ -594,7 +681,7 @@ struct SnippetManagerView: View {
             Image(systemName: "folder")
                 .font(.system(size: 30))
                 .foregroundColor(GlassPalette.mutedText.opacity(0.55))
-            Text(manager.groups.isEmpty ? L10n.t("snippets.empty.createGroup") : L10n.t("snippets.empty.selectGroup"))
+            Button(L10n.t("snippets.group.new.title")) { showNewGroupAlert = true }
                 .font(.system(size: 13))
                 .foregroundColor(GlassPalette.secondaryText)
         }
@@ -606,7 +693,9 @@ struct SnippetManagerView: View {
             Image(systemName: hasSearch ? "magnifyingglass" : "text.word.spacing")
                 .font(.system(size: 28))
                 .foregroundColor(GlassPalette.mutedText.opacity(0.55))
-            Text(hasSearch ? L10n.t("snippets.empty.noMatches") : L10n.t("snippets.empty.createSnippet"))
+            Button(hasSearch ? L10n.t("search.clear") : L10n.t("snippets.toolbar.newSnippet")) {
+                if hasSearch { manager.searchQuery = "" } else { createSnippet() }
+            }
                 .font(.system(size: 13))
                 .foregroundColor(GlassPalette.secondaryText)
         }
@@ -627,7 +716,7 @@ struct SnippetManagerView: View {
             manager.editMode = .new(inGroup: gid)
         } else if let first = manager.groups.first {
             manager.editMode = .new(inGroup: first.id)
-        }
+        } else { showNewGroupAlert = true }
     }
 
     private var selectedGroupTitle: String {
@@ -654,6 +743,7 @@ struct SnippetManagerView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try manager.exportJSONData().write(to: url, options: .atomic)
+            feedback = L10n.t("snippet.exported")
         } catch {
             importExportError = error.localizedDescription
         }
@@ -790,28 +880,6 @@ private struct DetailField: View {
     }
 }
 
-private struct MetricTile: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(GlassPalette.mutedText)
-                .textCase(.uppercase)
-            Text(value)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundColor(GlassPalette.primaryText)
-                .lineLimit(1)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassPalette.field)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(GlassPalette.border))
-    }
-}
 
 // MARK: - Preview
 

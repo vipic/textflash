@@ -43,6 +43,10 @@ struct AboutView: View {
 
                 Spacer().frame(height: 16)
 
+                HStack {
+                    Link(L10n.t("about.help"), destination: URL(string: "https://github.com/vipic/textflash#readme")!)
+                    Link(L10n.t("about.feedback"), destination: URL(string: "https://github.com/vipic/textflash/issues")!)
+                }.font(.caption).padding(.bottom, 6)
                 Text(L10n.t("about.credits"))
                     .font(.system(size: 10))
                     .foregroundColor(SoftTheme.mutedText)

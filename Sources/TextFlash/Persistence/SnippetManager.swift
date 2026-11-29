@@ -104,7 +104,7 @@ final class SnippetManager: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .databaseWriteFailed:
-                return "数据库写入失败"
+                return L10n.t("db.write")
             }
         }
     }
@@ -125,11 +125,12 @@ final class SnippetManager: ObservableObject {
 
     init() {
         if let initializationError = db.initializationError {
-            operationErrorMessage = "数据库初始化失败：\(initializationError)"
+            operationErrorMessage = L10n.f("db.init", initializationError)
             return
         }
 
         reload()
+        if db.lastReadError != nil { operationErrorMessage = L10n.f("db.init", db.lastReadError ?? ""); return }
         if groups.isEmpty {
             createDefaultGroup()
         }
@@ -190,7 +191,8 @@ final class SnippetManager: ObservableObject {
         let snippet = Snippet(
             abbreviation: abbreviation,
             expandedText: expandedText,
-            description: description
+            description: description,
+            updatedAt: Date()
         )
         let sortOrder = groups[idx].snippets.count
         guard db.insertSnippet(
@@ -220,6 +222,7 @@ final class SnippetManager: ObservableObject {
         groups[gIdx].snippets[sIdx].abbreviation = abbreviation
         groups[gIdx].snippets[sIdx].expandedText = expandedText
         groups[gIdx].snippets[sIdx].description = description
+        groups[gIdx].snippets[sIdx].updatedAt = Date()
         notify()
     }
 
@@ -236,14 +239,13 @@ final class SnippetManager: ObservableObject {
         notify()
     }
 
-    func deleteSnippets(_ snippets: Set<Snippet>, fromGroup groupID: UUID) {
-        guard let gIdx = groups.firstIndex(where: { $0.id == groupID }) else { return }
-        let ids = Set(snippets.map { $0.id })
+    func deleteSnippets(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
         guard db.deleteSnippets(ids: ids) else {
             reportDatabaseWriteFailure()
             return
         }
-        groups[gIdx].snippets.removeAll { ids.contains($0.id) }
+        for index in groups.indices { groups[index].snippets.removeAll { ids.contains($0.id) } }
         if let sel = selectedSnippetID, ids.contains(sel) {
             selectedSnippetID = nil
         }
@@ -328,8 +330,8 @@ final class SnippetManager: ObservableObject {
     }
 
     private func createDefaultGroup() {
-        let group = SnippetGroup(name: "通用")
-        guard db.insertGroup(id: group.id, name: "通用", sortOrder: 0) else {
+        let group = SnippetGroup(name: L10n.t("group.default"))
+        guard db.insertGroup(id: group.id, name: group.name, sortOrder: 0) else {
             reportDatabaseWriteFailure()
             return
         }
@@ -372,11 +374,11 @@ enum SnippetBackupValidator {
             return try normalize([group])
         }
 
-        throw SnippetImportExportError.invalidBackup("无法识别的 JSON 格式")
+        throw SnippetImportExportError.invalidBackup(L10n.t("import.format"))
     }
 
     static func normalizedGroups(from backup: SnippetBackup) throws -> [SnippetGroup] {
-        let groups = backup.groups.isEmpty ? [SnippetGroup(name: "通用")] : backup.groups
+        let groups = backup.groups.isEmpty ? [SnippetGroup(name: L10n.t("group.default"))] : backup.groups
         return try normalize(groups)
     }
 
@@ -403,21 +405,21 @@ enum SnippetBackupValidator {
 
         for group in groups {
             if group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw SnippetImportExportError.invalidBackup("存在空分组名称")
+                throw SnippetImportExportError.invalidBackup(L10n.t("import.group"))
             }
 
             for snippet in group.snippets {
                 let abbreviation = snippet.abbreviation.trimmingCharacters(in: .whitespacesAndNewlines)
                 let expansion = snippet.expandedText.trimmingLeadingWhitespaceAndNewlines()
 
-                if abbreviation.isEmpty {
-                    throw SnippetImportExportError.invalidBackup("存在空缩写触发词")
+                if !AbbreviationRule.accepts(abbreviation) {
+                    throw SnippetImportExportError.invalidBackup(L10n.t("edit.abbreviation.invalid"))
                 }
                 if expansion.isEmpty {
-                    throw SnippetImportExportError.invalidBackup("缩写 \(snippet.abbreviation) 的展开文本为空")
+                    throw SnippetImportExportError.invalidBackup(L10n.t("import.text"))
                 }
                 if seenAbbreviations.contains(abbreviation) {
-                    throw SnippetImportExportError.invalidBackup("缩写 \(abbreviation) 重复")
+                    throw SnippetImportExportError.invalidBackup(L10n.t("import.duplicate"))
                 }
                 seenAbbreviations.insert(abbreviation)
             }
@@ -433,9 +435,9 @@ enum SnippetImportExportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .databaseWriteFailed:
-            return "写入数据库失败"
+            return L10n.t("db.write")
         case .invalidBackup(let message):
-            return "备份文件无效：\(message)"
+            return L10n.f("import.invalid", message)
         case .importFileTooLarge:
             return L10n.t("snippets.import.error.tooLarge")
         }

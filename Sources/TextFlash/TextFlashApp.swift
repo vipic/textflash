@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 #endif
     private var aboutWindow: NSWindow?
     private var updateWindow: NSWindow?
+    private var downloadTask: Task<Void, Never>?
     private var editKeyMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.shared = self
@@ -28,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EventController.shared.start()
         MenuBarManager.shared.updateMenuState()
         showPendingUpdateErrorIfNeeded()
+        Task { @MainActor in
+            guard updateWindow == nil, let available = try? await UpdateChecker.shared.checkForUpdate(), updateWindow == nil else { return }
+            presentUpdate(available)
+        }
 
         // 监听片段变更 → 实时重载匹配表
         NotificationCenter.default.addObserver(
@@ -62,7 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(self.appMenuItem(title: L10n.t("menu.openSnippets"), action: #selector(openSnippetWindow)))
         appMenu.addItem(self.appMenuItem(title: L10n.t("menu.settings"), action: #selector(openSettingsWindow), keyEquivalent: ","))
         appMenu.addItem(.separator())
-        appMenu.addItem(self.appMenuItem(title: L10n.t("menu.checkUpdates"), action: #selector(showUpdateWindow)))
+        if !UpdateChecker.shared.isDevBuild {
+            appMenu.addItem(self.appMenuItem(title: L10n.t("menu.checkUpdates"), action: #selector(showUpdateWindow)))
+        }
         appMenu.addItem(self.appMenuItem(title: L10n.t("menu.about"), action: #selector(showAbout)))
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: L10n.t("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -160,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let manager = SnippetManager()
         let defaultContentSize = NSSize(width: 1040, height: 640)
-        let minimumContentSize = NSSize(width: 900, height: 560)
+        let minimumContentSize = NSSize(width: 960, height: 560)
         let hostingView = NSHostingView(rootView: SnippetManagerView(manager: manager))
         hostingView.frame = NSRect(origin: .zero, size: defaultContentSize)
 
@@ -229,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = hostingView
         let hadSavedFrame = window.setFrameUsingName("TextFlashSettingsWindow.v3")
         window.setFrameAutosaveName("TextFlashSettingsWindow.v3")
-        // 高度始终按内容撑开；autosave 只保留位置
+        // 高度由可见屏幕决定；autosave 只保留位置
         let fitting = hostingView.fittingSize
         window.setContentSize(NSSize(width: 620, height: max(fitting.height, 1)))
         if !hadSavedFrame {
@@ -349,6 +356,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showUpdateWindow() {
+        guard !UpdateChecker.shared.isDevBuild else { return }
+        presentUpdate(nil)
+    }
+
+    private func presentUpdate(_ available: UpdateChecker.UpdateResult?) {
         if let existing = updateWindow {
             presentWindow(existing)
             return
@@ -387,11 +399,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.downloadTask?.cancel() }
+        }
         presentWindow(window)
         updateWindow = window
 
-        Task { @MainActor in
-            if let result = await UpdateChecker.shared.checkForUpdate(force: true) {
+        Task { @MainActor [self, hostingView, window] in
+            let checked: UpdateChecker.UpdateResult?
+            do {
+                if let available { checked = available }
+                else { checked = try await UpdateChecker.shared.checkForUpdate(force: true) }
+            } catch {
+                hostingView.rootView = UpdateView(state: .error(error.localizedDescription), releaseNotes: nil, currentVersion: nil, latestVersion: nil, onCancel: { [weak window] in window?.close() })
+                return
+            }
+            if let result = checked {
                 let notes = result.releaseNotes
                 hostingView.rootView = UpdateView(
                     state: .updateAvailable(result: result),
@@ -400,7 +423,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     latestVersion: result.latestVersion,
                     onUpdate: { [weak self, weak hostingView, weak window] in
                         guard let self, let hostingView, let window else { return }
-                        Task { @MainActor in
+                        guard self.downloadTask == nil else { return }
+                        self.downloadTask = Task { @MainActor in
+                            defer { self.downloadTask = nil }
                             await self.performUpdateFlow(
                                 result: result,
                                 notes: notes,
@@ -476,6 +501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onCancel: nil
             )
 
+            guard !Task.isCancelled, window.isVisible || window.isMiniaturized else {
+                try? FileManager.default.removeItem(at: tempURL)
+                return
+            }
             try UpdateChecker.shared.applyUpdate(dmgAt: tempURL, expectedVersion: result.latestVersion)
         } catch {
             hostingView.rootView = UpdateView(

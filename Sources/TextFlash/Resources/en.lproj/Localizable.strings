@@ -1,5 +1,6 @@
 "menu.openSnippets" = "Open Snippets…";
 "menu.settings" = "Settings…";
+"menu.more" = "More Actions";
 "menu.unicode.addCurrent" = "Use Unicode for This App";
 "menu.debug" = "Debug Panel…";
 "menu.checkUpdates" = "Check for Updates…";
@@ -111,7 +112,8 @@
 "snippets.toolbar.export" = "Export Snippets";
 "snippets.toolbar.newSnippet" = "New Snippet";
 "snippets.detail.editHelp" = "Edit (⌘E)";
-"snippets.detail.trigger" = "Trigger";
+"snippet.updated" = "Last edited";
+"snippet.deleteBatch" = "Permanently delete %d selected snippets?";
 
 "edit.new.title" = "New Snippet";
 "edit.existing.title" = "Edit Snippet";
@@ -155,10 +157,37 @@
 "debug.exclusions" = "Excluded Apps";
 "debug.tapRecoveries" = "Tap Recoveries";
 "debug.abbreviations" = "Abbreviations";
-"debug.eventLog" = "Event Log";
-"debug.noLog" = "No log yet";
-
-"settings.status.required" = "Action Needed";
+"edit.discard" = "Discard unsaved changes?";
+"edit.discard.confirm" = "Discard Changes";
+"edit.abbreviation.invalid" = "Enter at least two plain characters. Avoid whitespace, emoji, Chinese punctuation ，。？、 and delimiters ) ] } >.";
+"backup.open" = "Open Backups Folder";
+"order.up" = "Move Up";
+"order.down" = "Move Down";
+"snippet.copy" = "Copy Template";
+"snippet.copied" = "Template copied";
+"snippet.imported" = "Snippets imported";
+"snippet.exported" = "Snippets exported";
+"search.clear" = "No matches · Clear search";
+"settings.reset" = "Reset General Settings";
+"settings.reset.message" = "Reset language, trigger mode, timing and sound? Snippets and app lists will not change.";
+"update.dev" = "Updates disabled in development builds";
+"update.checkFailed" = "Could not retrieve release information. Please try again later.";
+"about.help" = "User Guide";
+"about.feedback" = "Report an Issue";
+"menu.hint" = "TextFlash: click to manage snippets, right-click for the menu";
+"group.default" = "General";
+"db.write" = "Could not write to the database";
+"db.init" = "Database initialization failed: %@";
+"db.directory" = "Application data directory unavailable";
+"db.create" = "Could not create the database directory (%@ %d)";
+"db.open" = "Could not open the database: %@";
+"db.migrate" = "Could not migrate the database to unique abbreviations";
+"import.invalid" = "Invalid backup: %@";
+"import.format" = "Unrecognized JSON format";
+"import.group" = "A group has no name";
+"import.text" = "A snippet has no expansion";
+"import.duplicate" = "Duplicate abbreviations found";
+"logs.open" = "Open Diagnostics Folder";
 
 "about.title" = "About TextFlash";
 "about.version" = "Version";

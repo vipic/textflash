@@ -9,12 +9,11 @@
 | `Core/EventController.swift` | 用户在设置或右键菜单把应用加入 `TextFlashUnicodeBundleIDs`，列表内应用直接走 Unicode 注入 | 需要用户手动配置；菜单栏“当前应用用 Unicode 输入”依赖能取到目标应用，取不到时提示改用“选择应用” |
 | `Core/EventController.swift` | AX 写入返回成功但 `AXNumberOfCharacters` / `AXSelectedTextRange` 快照未变化时，60ms 复查仍无变化则回退 Unicode 并把该 bundle id 自动写入列表 | 应用不暴露上述属性时无法判断，只能信任 AX；异步更新超过复查窗口的应用可能被误判（有重复写入风险，靠二次复查缓解）；自动学习只在能取到 bundle id 时生效 |
 | `Core/EventController.swift` | `lastNonTextFlashApplication` 记录最近一个非 TextFlash 前台应用；TextFlash 自身窗口内完全放行事件 | 这是菜单栏应用的通用处理，但它确实是按 bundle id 前缀 `com.nekutai.textflash` 写死的特例 |
-| `UI/MenuBarManager.swift`、`Utils/UpdateChecker.swift` | 开发版判定：版本号包含 `-dev`，菜单栏另看 bundle id 是否以 `.dev` 结尾 | 两个判定条件不一致，改名或改版本格式时需要同步 |
+| `UI/MenuBarManager.swift`、`Utils/UpdateChecker.swift` | 开发版判定：版本号包含 `-dev` 或 bundle id 以 `.dev` 结尾 | 改名或改版本格式时需要同步 |
 | `UI/MenuBarManager.swift` | 状态栏图标资源名 `MenuBarIcon` / `MenuBarIconDev`，缺失时退化为绘制字母 “T” | 新增图标需同时更新这两个名字或保持回退可用 |
 | `Utils/AppResourceBundle.swift` | 资源包名写死 `TextFlash_TextFlash.bundle`，按 `Contents/Resources`、`.app` 根目录顺序查找 | SwiftPM 产物改名会破坏打包后的资源定位 |
 | `Utils/UpdateChecker.swift` | 更新源写死 GitHub 仓库 `vipic/textflash`，只取第一个 `.dmg` 资产 | 换仓库或改用其他分发方式需改代码 |
 | `Utils/UpdateInstallScriptBuilder.swift` | 安装脚本写死 bundle id `com.nekutai.textflash`，并在 designated requirement 不一致时只放行双方 Authority 均为 `Nekutai` 的证书轮换 | 更换作者证书名称后需同步修改，否则自动更新会被拒绝 |
-| `UI/DebugPanel.swift` | 事件日志固定读取 `/tmp/textflash_events.log` | 当前 `EventController` 不再写入该文件，面板通常显示“暂无日志”；固定世界可写临时路径也不适合存放任何敏感内容 |
 | `Utils/AppVersionInfo.swift` | 生成值 `0.0.0-dev` 视为占位，显示回退到 bundle 版本，再回退 `0.1.0` | 占位字符串变更会影响 `MenuBarManager`、`UpdateChecker` 的开发版判定 |
 | `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh`、`ExpansionSuccess.wav` | 调整资源或最低系统版本要同步脚本与验收 |
 
@@ -30,7 +29,7 @@
 | `Core/EventController.swift` | 无触发字符的即时匹配只删除 `缩写长度 - 1`，由拦截的按键补全语义 | 与触发字符路径的删除数量不同，改动时需同时验证两条路径 |
 | `Core/EventController.swift` | `isInjecting` 期间事件全部放行，避免注入被自身吞掉 | 注入窗口内用户输入会被目标应用直接接收 |
 | `Core/EventController.swift` | Cmd/Ctrl 组合键直接清空缓冲，不参与匹配 | 不做应用级快捷键例外 |
-| `Persistence/SnippetManager.swift` | 首次启动自动创建名为“通用”的分组 | 分组名不跟随语言设置 |
+| `Persistence/SnippetManager.swift` | 首次打开空库自动创建本地化默认分组 | 已创建的分组视为用户数据，切换语言不改名 |
 | `Persistence/SnippetBackupArchiver.swift` | 备份文件名前缀 `textflash-snippets-`，最多保留 20 份 | 数量上限与命名写死 |
 | `CLI/CLIController.swift` | 导入文件上限 2 MB；配置字段全部缺失视为无效文件 | 上限不可配置 |
 | `AppDelegate` | 有窗口时切 `.regular`，无窗口时切回 `.accessory` 并隐藏 Dock 图标 | 依赖手动维护的窗口列表，新增窗口需同步登记 |

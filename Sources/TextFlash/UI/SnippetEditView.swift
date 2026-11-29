@@ -10,6 +10,14 @@ struct SnippetEditView: View {
     @State private var description: String = ""
     @State private var selectedGroupID: UUID?
 
+    @State private var confirmDiscard = false
+    private var isDirty: Bool {
+        abbreviation != (originalSnippet?.abbreviation ?? "") || expandedText != (originalSnippet?.expandedText ?? "") || description != (originalSnippet?.description ?? "") || selectedGroupID != manager.editingGroupID
+    }
+    private func closeEditor() {
+        if isDirty { confirmDiscard = true } else { manager.editMode = .inactive }
+    }
+
     /// 是否为新建模式
     private var isNew: Bool {
         if case .new = manager.editMode { return true }
@@ -80,6 +88,14 @@ struct SnippetEditView: View {
         .frame(minWidth: 620, idealWidth: 660, minHeight: 560, idealHeight: 620)
         .preferredColorScheme(.light)
         .onAppear(perform: populateFields)
+        .interactiveDismissDisabled(isDirty)
+        .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(get: { manager.operationErrorMessage != nil }, set: { if !$0 { manager.operationErrorMessage = nil } })) {
+            Button(L10n.t("common.confirm"), role: .cancel) { manager.operationErrorMessage = nil }
+        } message: { Text(manager.operationErrorMessage ?? "") }
+        .alert(L10n.t("edit.discard"), isPresented: $confirmDiscard) {
+            Button(L10n.t("common.cancel"), role: .cancel) {}
+            Button(L10n.t("edit.discard.confirm"), role: .destructive) { manager.editMode = .inactive }
+        }
     }
 
     private var editHeader: some View {
@@ -104,7 +120,7 @@ struct SnippetEditView: View {
             Spacer()
 
             Button {
-                manager.editMode = .inactive
+                closeEditor()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .semibold))
@@ -131,7 +147,7 @@ struct SnippetEditView: View {
             Spacer()
 
             Button(L10n.t("common.cancel")) {
-                manager.editMode = .inactive
+                closeEditor()
             }
             .buttonStyle(SecondaryEditButtonStyle())
             .keyboardShortcut(.cancelAction)
@@ -141,7 +157,7 @@ struct SnippetEditView: View {
             }
             .buttonStyle(PrimaryEditButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(trimmedAbbreviation.isEmpty
+            .disabled(!AbbreviationRule.accepts(trimmedAbbreviation) || selectedGroupID == nil
                       || trimmedExpandedText.isEmpty
                       || hasAbbreviationConflict)
         }
@@ -225,7 +241,9 @@ struct SnippetEditView: View {
                 .background(EditPalette.field)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(hasAbbreviationConflict ? EditPalette.warning.opacity(0.42) : EditPalette.border))
-            if hasAbbreviationConflict {
+            if !abbreviation.isEmpty && !AbbreviationRule.accepts(trimmedAbbreviation) {
+                Text(L10n.t("edit.abbreviation.invalid")).font(.caption).foregroundColor(EditPalette.warning)
+            } else if hasAbbreviationConflict {
                 Text(L10n.t("edit.abbreviation.conflict"))
                     .font(.caption2)
                     .foregroundColor(EditPalette.warning)
@@ -241,7 +259,7 @@ struct SnippetEditView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     VariableButton(L10n.t("edit.variable.cursor"), raw: "{cursor}", into: $expandedText)
-                    VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:}", into: $expandedText)
+                    VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:yyyy-MM-dd}", into: $expandedText)
                     VariableButton(L10n.t("edit.variable.clipboard"), raw: "{clipboard}", into: $expandedText)
                     VariableButton(L10n.t("edit.variable.enter"), raw: "{enter}", into: $expandedText)
                     VariableButton(L10n.t("edit.variable.tab"), raw: "{tab}", into: $expandedText)
@@ -334,7 +352,7 @@ struct SnippetEditView: View {
             abbreviation = snippet.abbreviation
             expandedText = snippet.expandedText
             description = snippet.description
-            selectedGroupID = manager.selectedGroupID
+            selectedGroupID = manager.editingGroupID
         case .inactive:
             break
         }
@@ -346,7 +364,7 @@ struct SnippetEditView: View {
         let expanded = trimmedExpandedText
         let desc = description.trimmingCharacters(in: .whitespaces)
 
-        guard !abbr.isEmpty,
+        guard AbbreviationRule.accepts(abbr),
               !expanded.isEmpty,
               !hasAbbreviationConflict,
               let gid = selectedGroupID
@@ -357,15 +375,16 @@ struct SnippetEditView: View {
             manager.addSnippet(abbreviation: abbr, expandedText: expanded, description: desc, toGroup: gid)
         case .existing(let original):
             // 分组改变时先移动到目标分组
-            if let originalGroupID = manager.editingGroupID, gid != originalGroupID {
+            if let originalGroupID = manager.groupID(containing: original.id), gid != originalGroupID {
                 manager.moveSnippet(original, from: originalGroupID, to: gid)
+                guard manager.operationErrorMessage == nil else { return }
             }
             manager.updateSnippet(original, abbreviation: abbr, expandedText: expanded, description: desc, inGroup: gid)
         case .inactive:
             break
         }
 
-        manager.editMode = .inactive
+        if manager.operationErrorMessage == nil { manager.editMode = .inactive }
     }
 }
 

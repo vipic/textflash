@@ -12,10 +12,11 @@ final class UpdateChecker {
     private let lastCheckKey = "TextFlashLastUpdateCheck"
     private let lastReleaseNotesKey = "TextFlashLastReleaseNotes"
     private let checkInterval: TimeInterval = 86_400
+    private let defaults: UserDefaults
 
     var isDevBuild: Bool {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        return version.contains("-dev")
+        return version.contains("-dev") || Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true
     }
 
     struct ReleaseInfo: Decodable {
@@ -40,14 +41,14 @@ final class UpdateChecker {
         let htmlURL: String
     }
 
-    private init() {
-        let config = URLSessionConfiguration.ephemeral
+    init(defaults: UserDefaults = .standard, configuration config: URLSessionConfiguration = .ephemeral) {
+        self.defaults = defaults
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 30
         session = URLSession(configuration: config)
     }
 
-    func checkForUpdate(force: Bool = false) async -> UpdateResult? {
+    func checkForUpdate(force: Bool = false) async throws -> UpdateResult? {
         guard !isDevBuild else {
             log.info("开发版本，跳过更新检查")
             return nil
@@ -55,27 +56,28 @@ final class UpdateChecker {
 
         let now = Date()
         if !force {
-            let lastCheck = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
+            let lastCheck = defaults.object(forKey: lastCheckKey) as? Date ?? .distantPast
             if now.timeIntervalSince(lastCheck) < checkInterval {
                 log.info("距上次检查不足 24 小时，跳过")
                 return nil
             }
         }
 
-        guard let release = await fetchLatestRelease() else { return nil }
-        UserDefaults.standard.set(now, forKey: lastCheckKey)
+        guard let release = await fetchLatestRelease() else { throw UpdateError.checkFailed }
 
         let currentVersion = currentVersionString()
         guard Self.isNewer(tag: release.tag_name, than: currentVersion) else {
+            defaults.set(now, forKey: lastCheckKey)
             cacheResult(release)
             return nil
         }
 
         guard let dmg = release.assets.first(where: { $0.name.hasSuffix(".dmg") }) else {
             log.error("Release 中没有找到 DMG 文件")
-            return nil
+            throw UpdateError.checkFailed
         }
 
+        defaults.set(now, forKey: lastCheckKey)
         return UpdateResult(
             currentVersion: currentVersion,
             latestVersion: Self.displayVersion(release.tag_name),
@@ -87,11 +89,11 @@ final class UpdateChecker {
     }
 
     func cachedReleaseNotes() -> String? {
-        UserDefaults.standard.string(forKey: lastReleaseNotesKey)
+        defaults.string(forKey: lastReleaseNotesKey)
     }
 
     func lastCheckDate() -> Date? {
-        UserDefaults.standard.object(forKey: lastCheckKey) as? Date
+        defaults.object(forKey: lastCheckKey) as? Date
     }
 
     func downloadBinary(from urlString: String, expectedSize: Int, onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
@@ -104,7 +106,11 @@ final class UpdateChecker {
 
         let delegate = StreamingDownloadDelegate(expectedSize: expectedSize, onProgress: onProgress)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        return try await delegate.download(from: url, using: session)
+        return try await withTaskCancellationHandler {
+            try await delegate.download(from: url, using: session)
+        } onCancel: {
+            session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        }
     }
 
     func applyUpdate(dmgAt tempURL: URL, expectedVersion: String) throws {
@@ -191,7 +197,7 @@ final class UpdateChecker {
     }
 
     private func cacheResult(_ result: ReleaseInfo) {
-        UserDefaults.standard.set(result.body, forKey: lastReleaseNotesKey)
+        defaults.set(result.body, forKey: lastReleaseNotesKey)
     }
 
     private func fetchLatestRelease() async -> ReleaseInfo? {
@@ -218,6 +224,7 @@ final class UpdateChecker {
     }
 
     enum UpdateError: LocalizedError, Equatable {
+        case checkFailed
         case invalidURL
         case insecureURL
         case downloadFailed
@@ -225,6 +232,7 @@ final class UpdateChecker {
 
         var errorDescription: String? {
             switch self {
+            case .checkFailed: return L10n.t("update.checkFailed")
             case .invalidURL: return L10n.t("update.error.invalidURL")
             case .insecureURL: return L10n.t("update.error.insecureURL")
             case .downloadFailed: return L10n.t("update.error.downloadFailed")
@@ -265,9 +273,11 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
 
         fileURL = tempURL
 
+        let task = session.dataTask(with: url)
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            session.dataTask(with: url).resume()
+            task.resume()
+            if Task.isCancelled { task.cancel() }
         }
     }
 

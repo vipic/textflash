@@ -30,7 +30,7 @@ final class DatabaseManager {
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first else {
             dbPath = ""
-            initializationError = "无法获取 Application Support 目录"
+            initializationError = L10n.t("db.directory")
             print("[DatabaseManager] \(initializationError ?? "初始化失败")")
             return
         }
@@ -41,7 +41,7 @@ final class DatabaseManager {
         } catch {
             dbPath = dir.appendingPathComponent("textflash.db").path
             let nsError = error as NSError
-            initializationError = "无法创建数据库目录（\(nsError.domain) \(nsError.code)）"
+            initializationError = L10n.f("db.create", nsError.domain, nsError.code)
             print("[DatabaseManager] \(initializationError ?? "初始化失败")")
             return
         }
@@ -68,7 +68,7 @@ final class DatabaseManager {
     @discardableResult
     private func openDatabase() -> Bool {
         if sqlite3_open(dbPath, &db) != SQLITE_OK {
-            initializationError = "无法打开数据库: \(lastError())"
+            initializationError = L10n.f("db.open", lastError())
             print("[DatabaseManager] \(initializationError ?? "初始化失败")")
             if let db = db { sqlite3_close(db) }
             db = nil
@@ -111,7 +111,7 @@ final class DatabaseManager {
         let version = schemaVersion
         if version < 2 {
             guard migrateUniqueAbbreviations() else {
-                initializationError = "数据库迁移失败：无法建立缩写唯一约束"
+                initializationError = L10n.t("db.migrate")
                 return
             }
         }
@@ -342,7 +342,7 @@ final class DatabaseManager {
 
     func fetchSnippets(forGroup groupID: UUID) -> [Snippet] {
         queryParam("""
-            SELECT id, abbreviation, expanded_text, description, sort_order
+            SELECT id, abbreviation, expanded_text, description, updated_at
             FROM snippets WHERE group_id = ? ORDER BY sort_order;
         """, bind: { s in
             sqlite3_bind_text(s, 1, groupID.uuidString, -1, SQLITE_TRANSIENT)
@@ -352,7 +352,8 @@ final class DatabaseManager {
                 id: id,
                 abbreviation: String(cString: sqlite3_column_text(stmt, 1)),
                 expandedText: String(cString: sqlite3_column_text(stmt, 2)),
-                description: String(cString: sqlite3_column_text(stmt, 3))
+                description: String(cString: sqlite3_column_text(stmt, 3)),
+                updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
             )
         }
     }

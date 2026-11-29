@@ -1,5 +1,6 @@
 "menu.openSnippets" = "打开片段管理…";
 "menu.settings" = "设置…";
+"menu.more" = "更多操作";
 "menu.unicode.addCurrent" = "当前应用用 Unicode 输入";
 "menu.debug" = "调试面板…";
 "menu.checkUpdates" = "检查更新…";
@@ -111,7 +112,8 @@
 "snippets.toolbar.export" = "导出片段";
 "snippets.toolbar.newSnippet" = "新建片段";
 "snippets.detail.editHelp" = "编辑 (⌘E)";
-"snippets.detail.trigger" = "触发词";
+"snippet.updated" = "上次修改";
+"snippet.deleteBatch" = "永久删除选中的 %d 个片段？";
 
 "edit.new.title" = "新建片段";
 "edit.existing.title" = "编辑片段";
@@ -155,10 +157,37 @@
 "debug.exclusions" = "排除应用";
 "debug.tapRecoveries" = "Tap 恢复";
 "debug.abbreviations" = "缩写表";
-"debug.eventLog" = "事件日志";
-"debug.noLog" = "暂无日志";
-
-"settings.status.required" = "需要处理";
+"edit.discard" = "放弃未保存的修改？";
+"edit.discard.confirm" = "放弃修改";
+"edit.abbreviation.invalid" = "请至少输入两个普通字符，不要使用空白、表情、中文标点 ，。？、 或触发符 ) ] } >。";
+"backup.open" = "打开备份目录";
+"order.up" = "上移";
+"order.down" = "下移";
+"snippet.copy" = "复制模板";
+"snippet.copied" = "已复制模板";
+"snippet.imported" = "已导入片段";
+"snippet.exported" = "已导出片段";
+"search.clear" = "没有匹配的片段 · 清除搜索";
+"settings.reset" = "重置常规设置";
+"settings.reset.message" = "恢复默认语言、触发方式、替换时序和提示音？片段和应用列表不会改变。";
+"update.dev" = "开发版不检查更新";
+"update.checkFailed" = "未能获取可用的发布信息，请稍后重试。";
+"about.help" = "使用指南";
+"about.feedback" = "反馈问题";
+"menu.hint" = "TextFlash：点按管理片段，右键打开菜单";
+"group.default" = "通用";
+"db.write" = "写入数据库失败";
+"db.init" = "数据库初始化失败：%@";
+"db.directory" = "无法获取应用数据目录";
+"db.create" = "无法创建数据库目录（%@ %d）";
+"db.open" = "无法打开数据库：%@";
+"db.migrate" = "数据库迁移失败：无法建立缩写唯一约束";
+"import.invalid" = "备份文件无效：%@";
+"import.format" = "无法识别的 JSON 格式";
+"import.group" = "存在空分组名称";
+"import.text" = "片段的展开文本为空";
+"import.duplicate" = "存在重复缩写";
+"logs.open" = "打开诊断目录";
 
 "about.title" = "关于 TextFlash";
 "about.version" = "版本";

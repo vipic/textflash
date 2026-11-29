@@ -94,6 +94,7 @@ final class MenuBarManager: NSObject {
     // MARK: - 图标
 
     private func updateStatusIcon() {
+        statusItem?.button?.toolTip = L10n.t("menu.hint")
         statusItem?.button?.image = textFlashStatusIcon()
     }
 

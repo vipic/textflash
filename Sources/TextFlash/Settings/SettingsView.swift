@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @State private var launchAtLogin = LoginItemController.isEnabled
     @State private var settingsErrorMessage: String?
+    @State private var confirmReset = false
     @State private var showUnicodeApps = false
     @State private var unicodeAppsCount = EventController.shared.unicodeBundleIDs.count
     @State private var showExclusions = false
@@ -20,6 +21,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 headerBlock
 
+                ScrollView {
                 VStack(spacing: 10) {
                     languageSection
                     launchSection
@@ -30,14 +32,33 @@ struct SettingsView: View {
                     permissionSection
                     exclusionSection
                     versionSection
+                    HStack {
+                        Button(L10n.t("backup.open")) { do { try SnippetBackupArchiver.openDirectory() } catch { settingsErrorMessage = error.localizedDescription } }
+                        Button(L10n.t("logs.open")) {
+                            guard let directory = UpdateChecker.updateDiagnosticsDirectory, NSWorkspace.shared.open(directory) else {
+                                settingsErrorMessage = L10n.t("db.directory"); return
+                            }
+                        }
+                        Spacer()
+                        Button(L10n.t("settings.reset")) { confirmReset = true }
+                    }.padding(8)
                 }
                 .padding(10)
                 .glassContainer(cornerRadius: 16)
+                }
             }
             .padding(18)
         }
-        .frame(width: 620)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 620, height: min(690, (NSScreen.main?.visibleFrame.height ?? 740) - 60))
+        .alert(L10n.t("settings.reset.message"), isPresented: $confirmReset) {
+            Button(L10n.t("common.cancel"), role: .cancel) {}
+            Button(L10n.t("settings.reset"), role: .destructive) {
+                settings.language = .system
+                settings.triggerMatchingMode = .anywhere
+                settings.deletionSettleDelayPerCharacter = 20
+                settings.playExpansionSound = true
+            }
+        }
         .preferredColorScheme(.light)
         .sheet(isPresented: $showUnicodeApps) {
             UnicodeAppsSettingsView()
@@ -55,7 +76,7 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             exclusionsCount = EventController.shared.excludedBundleIDs.count
         }
-        .alert(L10n.t("settings.launch.failed.title"), isPresented: Binding(
+        .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(
             get: { settingsErrorMessage != nil },
             set: { if !$0 { settingsErrorMessage = nil } }
         )) {
@@ -296,10 +317,10 @@ struct SettingsView: View {
                 AppVersion.displayCurrent,
                 AppVersion.displayBuild
             ),
-            action: { AppDelegate.shared?.showUpdateWindow() }
+            action: UpdateChecker.shared.isDevBuild ? nil : { AppDelegate.shared?.showUpdateWindow() }
         ) {
-            Button(L10n.t("settings.version.check")) {
-                AppDelegate.shared?.showUpdateWindow()
+            if UpdateChecker.shared.isDevBuild { Text(L10n.t("update.dev")).font(.caption) } else {
+                Button(L10n.t("settings.version.check")) { AppDelegate.shared?.showUpdateWindow() }
             }
         }
     }

@@ -106,11 +106,11 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 
 | 窗口 | 默认尺寸 | 说明 |
 | --- | --- | --- |
-| 片段管理 | 1040×640（最小 900×560） | 分组侧栏 + 片段列表 + 详情，支持导入导出与搜索 |
-| 设置 | 宽 620，高按内容自适应 | 语言、开机启动、触发边界、替换时序、完成提示音、Unicode 应用、权限、排除应用、版本 |
+| 片段管理 | 1040×640（最小 960×560） | 分组侧栏 + 片段列表 + 详情，支持导入导出与搜索 |
+| 设置 | 宽 620，高按屏幕限制，内容可滚动 | 语言、开机启动、触发边界、替换时序、完成提示音、Unicode 应用、权限、排除应用、版本 |
 | 关于 | 320×300 | 版本、构建号、说明 |
 | 更新 | 420 宽自适应 | 检查/下载/安装/错误状态 |
-| 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写、事件日志尾部 |
+| 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写 |
 
 菜单栏左键打开片段管理，右键弹出菜单（打开片段管理、检查更新、设置 ⌘,、当前应用用 Unicode 输入、DEBUG 下调试面板、退出 ⌘Q）。开发版（版本号含 `-dev` 或 bundle id 以 `.dev` 结尾）会禁用检查更新并使用 `MenuBarIconDev`。
 
@@ -127,7 +127,7 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 
 - `release.sh` 注入 `Version.generated.swift`（`current`/`build`）；开发构建保留 `0.0.0-dev`/`0`。
 - `AppVersion.displayCurrent` 优先取 Info.plist 的 `CFBundleShortVersionString`，占位版本回退 `0.1.0`；`displayBuild` 在生成值为 `0` 时回退 bundle 版本。
-- 更新检查：GitHub `releases/latest`，非强制模式 24 小时一次，开发版跳过；仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
+- 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过；手动检查不受此限制，开发版跳过；仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
 - 安装：写入临时脚本并由 `nohup` 拉起，脚本等待当前进程退出 → 挂载 DMG → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、比较 designated requirement（同证书 `Nekutai` 轮换放行）→ 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
 - 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除。
 

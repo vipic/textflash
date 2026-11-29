@@ -12,10 +12,10 @@ struct DebugPanel: View {
     @State private var exclusionCount = 0
     @State private var tapRecoveryCount = 0
     @State private var snippetList: [String] = []
-    @State private var logLines: [String] = []
+
 
     private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
-    private let logURL = URL(fileURLWithPath: "/tmp/textflash_events.log")
+
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -84,17 +84,7 @@ struct DebugPanel: View {
                         .lineLimit(1)
                 }
 
-                logPanel(
-                    title: L10n.t("debug.eventLog"),
-                    emptyText: L10n.t("debug.noLog"),
-                    lines: logLines,
-                    maxHeight: .infinity
-                ) { line in
-                    Text(line)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(logLineColor(line))
-                        .lineLimit(1)
-                }
+
             }
         }
         .padding(18)
@@ -198,13 +188,6 @@ struct DebugPanel: View {
         }
     }
 
-    private func logLineColor(_ line: String) -> Color {
-        if line.contains("blocked") { return .orange }
-        if line.contains("reset") { return .secondary }
-        if line.contains("TRIG") { return .blue }
-        if line.contains("BUF trigger") { return .green }
-        return .primary
-    }
 
     private func refresh() {
         let ec = EventController.shared
@@ -218,12 +201,6 @@ struct DebugPanel: View {
         // 读取缩写列表
         let abbrs = ec.loadedAbbreviations
         snippetCount = abbrs.count
-        snippetList = abbrs.sorted().map { "  \($0) → \(ec.expansionFor($0) ?? "?")" }
-
-        // 读取日志（最后 30 行）
-        if let content = try? String(contentsOf: logURL, encoding: .utf8) {
-            let lines = content.components(separatedBy: "\n").filter { !$0.isEmpty }
-            logLines = Array(lines.suffix(30))
-        }
+        snippetList = abbrs.sorted()
     }
 }

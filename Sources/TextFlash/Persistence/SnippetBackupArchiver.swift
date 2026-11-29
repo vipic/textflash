@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// 片段导入覆盖前的自动备份：把当前全部片段写成 JSON 快照，
 /// 保留最近 `maxBackups` 份。JSON 格式与 GUI/CLI 导入完全兼容，可直接恢复。
@@ -9,6 +9,12 @@ enum SnippetBackupArchiver {
     static var backupsDirectory: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("TextFlash/Backups", isDirectory: true)
+    }
+
+    @MainActor static func openDirectory() throws {
+        guard let directory = backupsDirectory else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard NSWorkspace.shared.open(directory) else { throw CocoaError(.fileReadUnknown) }
     }
 
     /// 将当前数据库中的全部片段备份为 JSON 快照并清理旧备份。

@@ -54,7 +54,13 @@ import Testing
     let groups = try SnippetBackupValidator.normalizedGroups(from: SnippetBackup(groups: []))
 
     #expect(groups.count == 1)
-    #expect(groups[0].name == "通用")
+    #expect(groups[0].name == L10n.t("group.default"))
+}
+
+@Test(arguments: ["x", "two words", "a\tb", "a)", "a]\n", "abc>", "na🙂", "a，"])
+func backupValidatorRejectsUnsafeAbbreviations(_ trigger: String) {
+    let group = SnippetGroup(name: "Work", snippets: [Snippet(abbreviation: trigger, expandedText: "ok")])
+    #expect(throws: SnippetImportExportError.self) { try SnippetBackupValidator.normalize([group]) }
 }
 
 @Test func backupValidatorAcceptsValidGroups() throws {

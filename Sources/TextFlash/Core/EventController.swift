@@ -64,10 +64,7 @@ public final class EventController {
     /// 缩写→展开文本字典（用于快速查询完整展开）
     private var snippets: [String: String] = [:]
     /// 触发字符集——当这些字符出现时触发匹配检查
-    public var triggerCharacters: Set<Character> = [
-        " ", "\t", "\r", "\n",
-        ")", "]", "}", ">",
-    ]
+    public let triggerCharacters = AbbreviationRule.delimiters
     /// 注入时的事件源标记值（防止自触发）
     private static let injectionTag: Int64 = 0x53_4E_49_50  // "SNIP" in hex
     /// 注入诊断日志：只记录 bundle id 与策略，不写正文

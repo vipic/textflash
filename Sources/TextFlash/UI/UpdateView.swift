@@ -44,9 +44,10 @@ struct UpdateView: View {
                         .padding(.bottom, 18)
                 }
 
-                if let releaseNotes, !releaseNotes.isEmpty {
-                    changelogSection(releaseNotes)
-                        .padding(.bottom, 24)
+                if showsReleaseNotes, let releaseNotes, !releaseNotes.isEmpty {
+                    ScrollView { changelogSection(releaseNotes) }
+                        .frame(height: 90)
+                        .padding(.bottom, 12)
                 }
 
                 buttonRow
@@ -57,6 +58,13 @@ struct UpdateView: View {
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
         .preferredColorScheme(.light)
+    }
+
+    private var showsReleaseNotes: Bool {
+        switch state {
+        case .updateAvailable, .upToDate: return true
+        default: return false
+        }
     }
 
     @ViewBuilder
@@ -100,7 +108,7 @@ struct UpdateView: View {
 
     private func lastCheckedRow(_ date: Date) -> some View {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = AppSettings.shared.language == .zhHans ? Locale(identifier: "zh-Hans") : Locale(identifier: "en")
+        formatter.locale = settings.language.localizationCode.map(Locale.init(identifier:)) ?? .current
         let relative = abs(Date().timeIntervalSince(date)) < 3
             ? L10n.t("update.justNow")
             : formatter.localizedString(for: date, relativeTo: Date())
