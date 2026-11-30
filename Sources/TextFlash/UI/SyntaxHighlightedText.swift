@@ -1,19 +1,32 @@
 import SwiftUI
 
-/// 高亮只改变字色；变量、缩进和换行仍属于同一段文本，使用同一条基线。
+/// 浏览时将变量显示为同一段文字中的标签，不改变正文换行、缩进或模板本身。
 struct SyntaxHighlightedText: View {
     let text: String
     var compact = false
 
-    private static let variables = try! NSRegularExpression(pattern: #"(?<!\\\\)\{\s*(?:clipboard|enter|tab|cursor|datetime\s*:[^{}\r\n]*)\s*\}"#)
-
     private var highlighted: AttributedString {
-        var value = AttributedString(text)
-        for match in Self.variables.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            if let range = Range(match.range, in: text), let start = AttributedString.Index(range.lowerBound, within: value), let end = AttributedString.Index(range.upperBound, within: value) {
-                value[start..<end].foregroundColor = SoftTheme.accent
+        var value = AttributedString()
+        var start = text.startIndex
+        VariableProcessor.forEachPlaceholder(in: text) { range, content in
+            let key: String
+            switch content.trimmingCharacters(in: .whitespaces) {
+            case "clipboard": key = "syntax.variable.clipboard"
+            case "enter": key = "syntax.variable.enter"
+            case "cursor": key = "syntax.variable.cursor"
+            case "tab": key = "syntax.variable.tab"
+            case let expression where expression.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first?.trimmingCharacters(in: .whitespaces) == "datetime" && expression.contains(":"):
+                key = "syntax.variable.datetime"
+            default: return
             }
+            value += AttributedString(String(text[start..<range.lowerBound]))
+            var label = AttributedString(L10n.t(key))
+            label.foregroundColor = SoftTheme.accent
+            label.backgroundColor = SoftTheme.accentSoft
+            value += label
+            start = range.upperBound
         }
+        value += AttributedString(String(text[start...]))
         return value
     }
 

@@ -133,6 +133,7 @@
 "edit.variable.warning.emptyDateFormat" = "日期时间变量缺少格式，例如 {datetime:yyyy-MM-dd}。";
 "syntax.variable.clipboard" = "剪贴板";
 "syntax.variable.enter" = "↵ 回车";
+"syntax.variable.tab" = "⇥ 制表符";
 "syntax.variable.cursor" = "▎光标";
 "syntax.variable.datetime" = "日期时间";
 "edit.expandedText" = "展开文本";

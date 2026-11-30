@@ -89,7 +89,7 @@ public struct VariableProcessor {
 
             // 变量占位符：{...}
             if char == "{" {
-                if let closeIndex = findClosingBrace(in: text, from: text.index(after: index)) {
+                if let closeIndex = Self.findClosingBrace(in: text, from: text.index(after: index)) {
                     let content = String(text[text.index(after: index)..<closeIndex])
                     let positionBefore = result.count
                     let (replacement, offset) = resolveVariable(content, cursorPosition: positionBefore)
@@ -112,6 +112,14 @@ public struct VariableProcessor {
 
     func diagnostics(for text: String) -> [Diagnostic] {
         var diagnostics: [Diagnostic] = []
+        Self.forEachPlaceholder(in: text) { _, content in
+            if isEmptyDateTimeFormat(content) { diagnostics.append(.emptyDateTimeFormat) }
+        }
+        return diagnostics
+    }
+
+    /// 只遍历模板语法，不读取剪贴板或计算日期。转义和括号边界与实际展开一致。
+    static func forEachPlaceholder(in text: String, visit: (Range<String.Index>, String) -> Void) {
         var index = text.startIndex
 
         while index < text.endIndex {
@@ -126,23 +134,19 @@ public struct VariableProcessor {
             if text[index] == "{",
                let closeIndex = findClosingBrace(in: text, from: text.index(after: index)) {
                 let content = String(text[text.index(after: index)..<closeIndex])
-                if isEmptyDateTimeFormat(content) {
-                    diagnostics.append(.emptyDateTimeFormat)
-                }
+                visit(index..<text.index(after: closeIndex), content)
                 index = text.index(after: closeIndex)
                 continue
             }
 
             index = text.index(after: index)
         }
-
-        return diagnostics
     }
 
     // MARK: - Private
 
     /// 从 start 开始查找匹配的 `}`，用深度计数处理嵌套花括号
-    private func findClosingBrace(in text: String, from start: String.Index) -> String.Index? {
+    private static func findClosingBrace(in text: String, from start: String.Index) -> String.Index? {
         var depth = 1
         var index = start
         while index < text.endIndex {

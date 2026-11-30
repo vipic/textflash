@@ -133,6 +133,7 @@
 "edit.variable.warning.emptyDateFormat" = "The date-time variable is missing a format, for example {datetime:yyyy-MM-dd}.";
 "syntax.variable.clipboard" = "Clipboard";
 "syntax.variable.enter" = "↵ Enter";
+"syntax.variable.tab" = "⇥ Tab";
 "syntax.variable.cursor" = "▎Cursor";
 "syntax.variable.datetime" = "Date & Time";
 "edit.expandedText" = "Expanded Text";
