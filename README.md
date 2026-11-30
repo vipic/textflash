@@ -57,7 +57,7 @@ mise run test
 mise run build
 ```
 
-部署开发版应用到 `~/Applications/TextFlash Dev.app`：
+部署开发版应用到 `~/Applications/TextFlash Dev.app` 并在后台启动（不抢占当前窗口）：
 
 ```bash
 mise run deploy

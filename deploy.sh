@@ -126,6 +126,6 @@ echo "✅ 代码签名完成"
 
 # 8. 启动
 echo "🚀 启动 $APP_NAME..."
-open "$APP_DIR"
+open -g --env TEXTFLASH_BACKGROUND_LAUNCH=1 "$APP_DIR"
 
 echo "✅ Deploy 完成"

@@ -20,7 +20,7 @@ A pixel art illustration. A stylized lightning bolt shaped like the letter "T", 
 
 ## DMG 布局
 
-`scripts/layout_dmg.applescript` 在挂载的可写镜像上设置：图标视图、120px 图标、13pt 文字、DMG 背景图，App 位置 `{140, 167}`，`Applications` 链接位置 `{401, 167}`，窗口范围 `{200, 200, 740, 550}`。布局写入后必须存在 `.DS_Store` 与背景文件，否则 `release.sh` 中止。
+`scripts/layout_dmg.m` 在隐藏挂载的可写镜像上生成 `.DS_Store`，无需打开 Finder。布局设置为：图标视图、120px 图标、13pt 文字、DMG 背景图，App 位置 `{140, 167}`，`Applications` 链接位置 `{401, 167}`，窗口范围 `{200, 200, 740, 550}`。布局写入后必须存在 `.DS_Store` 与背景文件，否则 `release.sh` 中止。
 
 ## 文案
 

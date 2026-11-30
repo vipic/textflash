@@ -49,7 +49,7 @@ mise run version:next      # 根据提交计算下一个版本
 4. **去除调试符号**：`strip -S`，记录前后体积。
 5. **组装 `.app`**：二进制、`AppIcon.icns`、资源包、`Tools/*.sh`（赋可执行位）、手写 Info.plist（bundle id `com.nekutai.textflash`、版本、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、辅助功能说明）。
 6. **签名与验收**：`codesign --force --deep --sign <身份>`，随后 `scripts/verify_release.sh` 检查文件齐全、版本、bundle id、最低系统版本、LSUIElement、`codesign --verify --deep --strict`，并拒绝 ad-hoc 签名。
-7. **DMG 打包与烟测**：`hdiutil` 创建可写镜像 → 挂载 → `scripts/layout_dmg.applescript` 写入 Finder 布局与背景 → 校验 `.DS_Store` 与背景文件存在 → 卸载 → 转 UDZO → `hdiutil verify` → 生成 `.sha256` → `scripts/release_smoke.sh`。
+7. **DMG 打包与烟测**：`hdiutil` 创建可写镜像 → 隐藏挂载 → `scripts/layout_dmg.m` 直接写入卷内背景图引用及图标布局，不打开 Finder 窗口 → 校验 `.DS_Store` 与背景文件存在 → 卸载 → 转 UDZO → `hdiutil verify` → 生成 `.sha256` → `scripts/release_smoke.sh`。
 8. **发布（可选）**：`--publish` 时用 `scripts/generate_release_notes.sh` 生成说明，打 annotated tag，`git push --atomic origin HEAD:refs/heads/main refs/tags/<tag>`，再 `gh release create` 上传 DMG 与校验文件；任一步失败回滚本地（和已推送的）标签，不覆盖既有制品。
 
 退出时 `trap cleanup` 会重新挂载/卸载残留卷、删除 `.release_staging`，并把 `Version.generated.swift` 复位为 `0.0.0-dev` / `0`，避免开发构建带上发布版本号。
@@ -59,7 +59,7 @@ mise run version:next      # 根据提交计算下一个版本
 1. 校验 DMG 存在、签名身份不是 `-`、钥匙串中有该证书。
 2. 只读挂载到临时目录，确认存在指向 `/Applications` 的拖放链接，`ditto` 复制到隔离的 `/tmp/textflash-release-smoke.*` 目录并卸载。
 3. 对复制出的 App 跑 `verify_release.sh`。
-4. 编译 `TextFlashReleaseSmoke` 辅助进程，用同一身份签名后 `open -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1` 在后台启动复制出的 App，不消耗首次展示主面板的标记。
+4. 编译 `TextFlashReleaseSmoke` 辅助进程，用同一身份签名后 `open -g -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1` 在后台启动复制出的 App，不消耗首次展示主面板的标记。
 5. 通过可执行文件路径定位进程，校验 bundle id、`activationPolicy == .accessory`、应用图标尺寸非零。
 6. 清理临时目录并结束进程。
 

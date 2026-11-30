@@ -28,11 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         loadSnippetsIntoController()
         EventController.shared.start()
         MenuBarManager.shared.updateMenuState()
-        presentFirstLaunchWindowIfNeeded()
-        showPendingUpdateErrorIfNeeded()
-        Task { @MainActor in
-            guard updateWindow == nil, let available = try? await UpdateChecker.shared.checkForUpdate(), updateWindow == nil else { return }
-            presentUpdate(available)
+        if ProcessInfo.processInfo.environment["TEXTFLASH_BACKGROUND_LAUNCH"] != "1" {
+            presentFirstLaunchWindowIfNeeded()
+            showPendingUpdateErrorIfNeeded()
+            Task { @MainActor in
+                guard updateWindow == nil, let available = try? await UpdateChecker.shared.checkForUpdate(), updateWindow == nil else { return }
+                presentUpdate(available)
+            }
         }
 
         // 监听片段变更 → 实时重载匹配表
@@ -52,8 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func presentFirstLaunchWindowIfNeeded() {
         let event = NSAppleEventManager.shared().currentAppleEvent
-        guard ProcessInfo.processInfo.environment["TEXTFLASH_BACKGROUND_LAUNCH"] != "1",
-              event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) == nil,
+        guard event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) == nil,
               !UserDefaults.standard.bool(forKey: AppSettingsKeys.hasPresentedSnippetWindow) else { return }
         openSnippetWindow()
     }

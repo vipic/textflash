@@ -37,7 +37,7 @@ security find-identity -v -p codesigning | grep -Fq "\"$identity\"" || {
 }
 
 mkdir -p "$mount_dir" "$copy_dir"
-hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_dir" >/dev/null
+hdiutil attach "$dmg" -readonly -noautoopen -nobrowse -mountpoint "$mount_dir" >/dev/null
 mounted=1
 [[ -L "$mount_dir/Applications" && "$(readlink "$mount_dir/Applications")" == "/Applications" ]] || {
   echo "DMG 缺少指向 /Applications 的拖放入口。" >&2
@@ -53,7 +53,7 @@ swift build --package-path "$project_dir" --product TextFlashReleaseSmoke >/dev/
 codesign --force --sign "$identity" --identifier com.nekutai.textflash.release-smoke "$runner"
 
 # 验收后台菜单栏启动，不消耗本机用户首次展示主面板的机会。
-open -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1 "$app_dir"
+open -g -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1 "$app_dir"
 for _ in {1..100}; do
   app_pid="$(pgrep -f "^$app_executable$" | head -1 || true)"
   [[ -n "$app_pid" ]] && break
