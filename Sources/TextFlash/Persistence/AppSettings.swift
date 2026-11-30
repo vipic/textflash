@@ -52,6 +52,7 @@ enum TriggerMatchingMode: String, CaseIterable, Identifiable {
 }
 
 enum AppSettingsKeys {
+    static let hasPresentedSnippetWindow = "TextFlashHasPresentedSnippetWindow"
     static let language = "TextFlashAppLanguage"
     static let deletionDelay = "TextFlashDeletionSettleDelayPerCharacter"
     static let triggerMatchingMode = "TextFlashTriggerMatchingMode"

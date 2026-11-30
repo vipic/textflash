@@ -52,7 +52,8 @@ mounted=0
 swift build --package-path "$project_dir" --product TextFlashReleaseSmoke >/dev/null
 codesign --force --sign "$identity" --identifier com.nekutai.textflash.release-smoke "$runner"
 
-open -n -F "$app_dir"
+# 验收后台菜单栏启动，不消耗本机用户首次展示主面板的机会。
+open -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1 "$app_dir"
 for _ in {1..100}; do
   app_pid="$(pgrep -f "^$app_executable$" | head -1 || true)"
   [[ -n "$app_pid" ]] && break

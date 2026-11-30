@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         loadSnippetsIntoController()
         EventController.shared.start()
         MenuBarManager.shared.updateMenuState()
+        presentFirstLaunchWindowIfNeeded()
         showPendingUpdateErrorIfNeeded()
         Task { @MainActor in
             guard updateWindow == nil, let available = try? await UpdateChecker.shared.checkForUpdate(), updateWindow == nil else { return }
@@ -47,6 +48,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: .textFlashLanguageDidChange,
             object: nil
         )
+    }
+
+    private func presentFirstLaunchWindowIfNeeded() {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        guard ProcessInfo.processInfo.environment["TEXTFLASH_BACKGROUND_LAUNCH"] != "1",
+              event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) == nil,
+              !UserDefaults.standard.bool(forKey: AppSettingsKeys.hasPresentedSnippetWindow) else { return }
+        openSnippetWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { openSnippetWindow() }
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -92,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
-    /// 把编辑快捷键直接派给当前输入框（Settings-only App 没有稳定的 Edit 菜单可用）。
+    /// 把编辑快捷键直接派给当前输入框（应用菜单由 AppKit 管理）。
     private func installEditKeyMonitor() {
         guard editKeyMonitor == nil else { return }
         editKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -201,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         presentWindow(window)
         snippetWindow = window
+        UserDefaults.standard.set(true, forKey: AppSettingsKeys.hasPresentedSnippetWindow)
     }
 
     private func enforceMinimumContentSize(_ minimumSize: NSSize, for window: NSWindow) {
@@ -293,10 +308,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         presentWindow(window)
         aboutWindow = window
-    }
-
-    @MainActor func showAboutFromApplicationMenu() {
-        showAbout()
     }
 
     private func showPendingUpdateErrorIfNeeded() {
@@ -591,30 +602,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // MARK: - App 入口
 
 @main
-struct TextFlashApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self)
-    private var appDelegate
-
-    init() {
-        // 命令行模式（export/import 片段或配置）：处理完毕直接退出，不启动 GUI 与事件监听
-        let cliArguments = Array(CommandLine.arguments.dropFirst())
-        if !cliArguments.isEmpty {
-            _ = CLIController.handleIfNeeded(arguments: cliArguments)
-        }
-    }
-
-    var body: some Scene {
-        Settings {
-            SettingsView()
-        }
-        .commands {
-            CommandGroup(replacing: .appInfo) {
-                Button(L10n.t("menu.about")) {
-                    Task { @MainActor in
-                        appDelegate.showAboutFromApplicationMenu()
-                    }
-                }
-            }
-        }
+enum TextFlashApp {
+    @MainActor static func main() {
+        _ = CLIController.handleIfNeeded(arguments: Array(CommandLine.arguments.dropFirst()))
+        // 所有窗口都由 AppDelegate 托管，不额外注册可在启动时打开的 Settings 场景。
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 }

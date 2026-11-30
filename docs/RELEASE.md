@@ -59,7 +59,7 @@ mise run version:next      # 根据提交计算下一个版本
 1. 校验 DMG 存在、签名身份不是 `-`、钥匙串中有该证书。
 2. 只读挂载到临时目录，确认存在指向 `/Applications` 的拖放链接，`ditto` 复制到隔离的 `/tmp/textflash-release-smoke.*` 目录并卸载。
 3. 对复制出的 App 跑 `verify_release.sh`。
-4. 编译 `TextFlashReleaseSmoke` 辅助进程，用同一身份签名后 `open -n -F` 启动复制出的 App。
+4. 编译 `TextFlashReleaseSmoke` 辅助进程，用同一身份签名后 `open -n -F --env TEXTFLASH_BACKGROUND_LAUNCH=1` 在后台启动复制出的 App，不消耗首次展示主面板的标记。
 5. 通过可执行文件路径定位进程，校验 bundle id、`activationPolicy == .accessory`、应用图标尺寸非零。
 6. 清理临时目录并结束进程。
 

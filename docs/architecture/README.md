@@ -10,8 +10,8 @@
 
 ### 启动顺序
 
-1. `TextFlashApp.init`：`CommandLine.arguments` 非空时交给 `CLIController.handleIfNeeded`，处理完直接 `exit`，不启动 GUI 与事件监听。
-2. `AppDelegate.applicationDidFinishLaunching`：设 accessory、构建应用菜单、安装编辑快捷键本地监听、`MenuBarManager.setup()`、把数据库片段载入 `EventController`、`EventController.start()`、展示上次更新失败报告。
+1. `TextFlashApp.main`：`CommandLine.arguments` 非空时交给 `CLIController.handleIfNeeded`，处理完直接 `exit`，不启动 GUI 与事件监听。
+2. `AppDelegate.applicationDidFinishLaunching`：设 accessory、构建应用菜单、安装编辑快捷键本地监听、`MenuBarManager.setup()`、把数据库片段载入 `EventController`、`EventController.start()`、首次前台启动打开片段管理、展示上次更新失败报告。主面板首次展示后记录 `TextFlashHasPresentedSnippetWindow`；登录项和显式后台启动不弹出主面板。设置仅通过菜单或 ⌘, 打开。
 3. 订阅 `.textFlashSnippetsDidChange`（重载匹配表）与 `.textFlashLanguageDidChange`（重建菜单与窗口标题）。
 4. `applicationWillTerminate`：移除快捷键监听、`EventController.stop()`。
 

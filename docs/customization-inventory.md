@@ -33,7 +33,7 @@
 | `Persistence/SnippetBackupArchiver.swift` | 备份文件名前缀 `textflash-snippets-`，最多保留 20 份 | 数量上限与命名写死 |
 | `CLI/CLIController.swift` | 导入文件上限 2 MB；配置字段全部缺失视为无效文件 | 上限不可配置 |
 | `AppDelegate` | 有窗口时切 `.regular`，无窗口时切回 `.accessory` 并隐藏 Dock 图标 | 依赖手动维护的窗口列表，新增窗口需同步登记 |
-| `AppDelegate` | 自己安装 ⌘C/⌘V/⌘X/⌘A/⌘Z/⇧⌘Z 本地快捷键转发（Settings-only App 没有稳定 Edit 菜单） | 只覆盖这几组快捷键，其他编辑动作依赖默认行为 |
+| `AppDelegate` | 自己安装 ⌘C/⌘V/⌘X/⌘A/⌘Z/⇧⌘Z 本地快捷键转发（应用菜单由 AppKit 管理） | 只覆盖这几组快捷键，其他编辑动作依赖默认行为 |
 
 ## 个人路径约束（防回归）
 
