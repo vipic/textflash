@@ -136,6 +136,7 @@
 "syntax.variable.tab" = "⇥ 制表符";
 "syntax.variable.cursor" = "▎光标";
 "syntax.variable.datetime" = "日期时间";
+"syntax.variable.datetime.format" = "日期时间：%@";
 "edit.expandedText" = "展开文本";
 "edit.characterCount" = "%d 字符";
 "edit.description" = "描述";
@@ -158,8 +159,6 @@
 "debug.exclusions" = "排除应用";
 "debug.tapRecoveries" = "Tap 恢复";
 "debug.abbreviations" = "缩写表";
-"edit.discard" = "放弃未保存的修改？";
-"edit.discard.confirm" = "放弃修改";
 "edit.abbreviation.invalid" = "请至少输入两个普通字符，不要使用空白、表情、中文标点 ，。？、 或触发符 ) ] } >。";
 "backup.open" = "打开备份目录";
 "order.up" = "上移";

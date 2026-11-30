@@ -145,6 +145,14 @@ private func makeProcessor(
     #expect(offset == -1)
 }
 
+@Test func datetimeFormatPreservesLiteralTextAndInnerColons() {
+    let format = "yyyy/MM/dd 'at' HH:mm:ss"
+    #expect(VariableProcessor.dateTimeFormat(in: "datetime : \(format)") == format)
+    let p = makeProcessor(date: fixedDate)
+    #expect(p.process(text: "{datetime:\(format)}").processed == formattedFixedDate(format))
+    #expect(p.process(text: "{datetimeOther:HH:mm}").processed == "{datetimeOther:HH:mm}")
+}
+
 @Test func datetimeWithWhitespaceAroundColon() {
     let p = makeProcessor(date: fixedDate)
     let (result, offset) = p.process(text: "{datetime : yyyy}")

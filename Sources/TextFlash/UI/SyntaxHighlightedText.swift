@@ -9,18 +9,18 @@ struct SyntaxHighlightedText: View {
         var value = AttributedString()
         var start = text.startIndex
         VariableProcessor.forEachPlaceholder(in: text) { range, content in
-            let key: String
+            let title: String
             switch content.trimmingCharacters(in: .whitespaces) {
-            case "clipboard": key = "syntax.variable.clipboard"
-            case "enter": key = "syntax.variable.enter"
-            case "cursor": key = "syntax.variable.cursor"
-            case "tab": key = "syntax.variable.tab"
-            case let expression where expression.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first?.trimmingCharacters(in: .whitespaces) == "datetime" && expression.contains(":"):
-                key = "syntax.variable.datetime"
-            default: return
+            case "clipboard": title = L10n.t("syntax.variable.clipboard")
+            case "enter": title = L10n.t("syntax.variable.enter")
+            case "cursor": title = L10n.t("syntax.variable.cursor")
+            case "tab": title = L10n.t("syntax.variable.tab")
+            default:
+                guard let format = VariableProcessor.dateTimeFormat(in: content) else { return }
+                title = format.isEmpty ? L10n.t("syntax.variable.datetime") : L10n.f("syntax.variable.datetime.format", format)
             }
             value += AttributedString(String(text[start..<range.lowerBound]))
-            var label = AttributedString(L10n.t(key))
+            var label = AttributedString(title)
             label.foregroundColor = SoftTheme.accent
             label.backgroundColor = SoftTheme.accentSoft
             value += label

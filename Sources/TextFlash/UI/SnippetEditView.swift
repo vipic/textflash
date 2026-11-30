@@ -14,18 +14,15 @@ struct SnippetEditView: View {
     @State private var session: SnippetManager.EditMode
     @State private var initialGroupID: UUID?
     @State private var saving = false
-    @State private var confirmDiscard = false
 
     init(manager: SnippetManager) {
         self.manager = manager
         _session = State(initialValue: manager.editMode)
         _initialGroupID = State(initialValue: manager.editingGroupID)
     }
-    private var isDirty: Bool {
-        abbreviation != (originalSnippet?.abbreviation ?? "") || expandedText != (originalSnippet?.expandedText ?? "") || description != (originalSnippet?.description ?? "") || selectedGroupID != initialGroupID
-    }
+
     private func closeEditor() {
-        if isDirty { confirmDiscard = true } else { manager.editMode = .inactive }
+        manager.editMode = .inactive
     }
 
     /// 是否为新建模式
@@ -98,14 +95,9 @@ struct SnippetEditView: View {
         .frame(minWidth: 620, idealWidth: 660, minHeight: 560, idealHeight: 620)
         .preferredColorScheme(.light)
         .onAppear(perform: populateFields)
-        .interactiveDismissDisabled(isDirty)
         .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(get: { manager.operationErrorMessage != nil }, set: { if !$0 { manager.operationErrorMessage = nil } })) {
             Button(L10n.t("common.confirm"), role: .cancel) { manager.operationErrorMessage = nil }
         } message: { Text(manager.operationErrorMessage ?? "") }
-        .alert(L10n.t("edit.discard"), isPresented: $confirmDiscard) {
-            Button(L10n.t("common.cancel"), role: .cancel) {}
-            Button(L10n.t("edit.discard.confirm"), role: .destructive) { manager.editMode = .inactive }
-        }
     }
 
     private var editHeader: some View {

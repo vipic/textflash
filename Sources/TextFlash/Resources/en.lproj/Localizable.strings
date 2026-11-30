@@ -136,6 +136,7 @@
 "syntax.variable.tab" = "⇥ Tab";
 "syntax.variable.cursor" = "▎Cursor";
 "syntax.variable.datetime" = "Date & Time";
+"syntax.variable.datetime.format" = "Date & Time: %@";
 "edit.expandedText" = "Expanded Text";
 "edit.characterCount" = "%d characters";
 "edit.description" = "Description";
@@ -158,8 +159,6 @@
 "debug.exclusions" = "Excluded Apps";
 "debug.tapRecoveries" = "Tap Recoveries";
 "debug.abbreviations" = "Abbreviations";
-"edit.discard" = "Discard unsaved changes?";
-"edit.discard.confirm" = "Discard Changes";
 "edit.abbreviation.invalid" = "Enter at least two plain characters. Avoid whitespace, emoji, Chinese punctuation ，。？、 and delimiters ) ] } >.";
 "backup.open" = "Open Backups Folder";
 "order.up" = "Move Up";

@@ -113,7 +113,7 @@ public struct VariableProcessor {
     func diagnostics(for text: String) -> [Diagnostic] {
         var diagnostics: [Diagnostic] = []
         Self.forEachPlaceholder(in: text) { _, content in
-            if isEmptyDateTimeFormat(content) { diagnostics.append(.emptyDateTimeFormat) }
+            if Self.dateTimeFormat(in: content)?.isEmpty == true { diagnostics.append(.emptyDateTimeFormat) }
         }
         return diagnostics
     }
@@ -164,15 +164,10 @@ public struct VariableProcessor {
         return nil
     }
 
-    private func isEmptyDateTimeFormat(_ content: String) -> Bool {
-        let trimmed = content.trimmingCharacters(in: .whitespaces)
-        let datetimePrefix = "datetime"
-        guard trimmed.hasPrefix(datetimePrefix) else { return false }
-        let afterDatetime = trimmed.dropFirst(datetimePrefix.count)
-        guard let colonIndex = afterDatetime.firstIndex(of: ":") else { return false }
-        let format = String(afterDatetime[afterDatetime.index(after: colonIndex)...])
-            .trimmingCharacters(in: .whitespaces)
-        return format.isEmpty
+    static func dateTimeFormat(in content: String) -> String? {
+        guard let colon = content.firstIndex(of: ":"),
+              content[..<colon].trimmingCharacters(in: .whitespaces) == "datetime" else { return nil }
+        return content[content.index(after: colon)...].trimmingCharacters(in: .whitespaces)
     }
 
     private func resolveVariable(_ content: String, cursorPosition: Int) -> (replacement: String, offset: Int) {
@@ -195,19 +190,10 @@ public struct VariableProcessor {
             return (clip, -1)
         }
 
-        // 宽松匹配 datetime: 允许冒号前后有空格
-        let datetimePrefix = "datetime"
-        if trimmed.hasPrefix(datetimePrefix) {
-            let afterDatetime = trimmed.dropFirst(datetimePrefix.count)
-            // 跳过冒号前的空格，找到冒号
-            if let colonIndex = afterDatetime.firstIndex(of: ":") {
-                let format = String(afterDatetime[afterDatetime.index(after: colonIndex)...])
-                    .trimmingCharacters(in: .whitespaces)
-                let formatter = DateFormatter()
-                formatter.dateFormat = format
-                let dateString = formatter.string(from: dateProvider())
-                return (dateString, -1)
-            }
+        if let format = Self.dateTimeFormat(in: content) {
+            let formatter = DateFormatter()
+            formatter.dateFormat = format
+            return (formatter.string(from: dateProvider()), -1)
         }
 
         // 未知变量 — 保留原文
