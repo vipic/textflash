@@ -386,15 +386,17 @@ final class DatabaseManager {
     }
 
     @discardableResult
-    func updateSnippet(id: UUID, abbreviation: String, expandedText: String, description: String) -> Bool {
+    func updateSnippet(id: UUID, abbreviation: String, expandedText: String, description: String, groupID: UUID, newSortOrder: Int?) -> Bool {
         executeParam("""
-            UPDATE snippets SET abbreviation = ?, expanded_text = ?, description = ?, updated_at = strftime('%s', 'now')
+            UPDATE snippets SET abbreviation = ?, expanded_text = ?, description = ?, group_id = ?, sort_order = COALESCE(?, sort_order), updated_at = strftime('%s', 'now')
             WHERE id = ?;
         """) { s in
             sqlite3_bind_text(s, 1, abbreviation, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(s, 2, expandedText, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(s, 3, description, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(s, 4, id.uuidString, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_text(s, 4, groupID.uuidString, -1, SQLITE_TRANSIENT)
+            if let newSortOrder { sqlite3_bind_int(s, 5, Int32(newSortOrder)) } else { sqlite3_bind_null(s, 5) }
+            sqlite3_bind_text(s, 6, id.uuidString, -1, SQLITE_TRANSIENT)
         }
     }
 

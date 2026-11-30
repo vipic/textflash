@@ -62,7 +62,7 @@ final class MenuBarManager: NSObject {
                 openSnippets: #selector(openSnippetsAction),
                 checkUpdates: #selector(checkUpdatesAction),
                 openSettings: #selector(openSettingsAction),
-                addUnicodeCurrent: #selector(addUnicodeCurrentAction),
+                openAbout: #selector(openAboutAction),
                 quit: #selector(quitApp),
                 openDebug: #selector(openDebugAction)
             ),
@@ -169,8 +169,8 @@ final class MenuBarManager: NSObject {
         }
     }
 
-    @objc private func addUnicodeCurrentAction() {
-        AppDelegate.shared?.addCurrentAppToUnicodeInput()
+    @objc private func openAboutAction() {
+        DispatchQueue.main.async { AppDelegate.shared?.showAbout() }
     }
 
     @objc private func openDebugAction() {

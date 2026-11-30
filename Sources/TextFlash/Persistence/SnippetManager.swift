@@ -121,9 +121,10 @@ final class SnippetManager: ObservableObject {
 
     // MARK: 持久化
 
-    private let db = DatabaseManager.shared
+    private let db: DatabaseManager
 
-    init() {
+    init(database: DatabaseManager = .shared) {
+        db = database
         if let initializationError = db.initializationError {
             operationErrorMessage = L10n.f("db.init", initializationError)
             return
@@ -212,17 +213,29 @@ final class SnippetManager: ObservableObject {
     }
 
     func updateSnippet(_ snippet: Snippet, abbreviation: String, expandedText: String, description: String, inGroup groupID: UUID) {
-        guard let gIdx = groups.firstIndex(where: { $0.id == groupID }),
-              let sIdx = groups[gIdx].snippets.firstIndex(where: { $0.id == snippet.id })
-        else { return }
-        guard db.updateSnippet(id: snippet.id, abbreviation: abbreviation, expandedText: expandedText, description: description) else {
+        guard !abbreviationExists(abbreviation, excluding: snippet.id) else {
+            operationErrorMessage = L10n.t("edit.abbreviation.conflict")
+            return
+        }
+        guard let target = groups.firstIndex(where: { $0.id == groupID }),
+              let source = groups.firstIndex(where: { $0.snippets.contains(where: { $0.id == snippet.id }) }),
+              let index = groups[source].snippets.firstIndex(where: { $0.id == snippet.id })
+        else { reportDatabaseWriteFailure(); return }
+        guard db.updateSnippet(id: snippet.id, abbreviation: abbreviation, expandedText: expandedText, description: description, groupID: groupID, newSortOrder: source == target ? nil : groups[target].snippets.count) else {
             reportDatabaseWriteFailure()
             return
         }
-        groups[gIdx].snippets[sIdx].abbreviation = abbreviation
-        groups[gIdx].snippets[sIdx].expandedText = expandedText
-        groups[gIdx].snippets[sIdx].description = description
-        groups[gIdx].snippets[sIdx].updatedAt = Date()
+        var edited = snippet
+        edited.abbreviation = abbreviation
+        edited.expandedText = expandedText
+        edited.description = description
+        edited.updatedAt = Date()
+        if source == target { groups[source].snippets[index] = edited }
+        else {
+            groups[source].snippets.remove(at: index)
+            groups[target].snippets.append(edited)
+            if selectedGroupID == groups[source].id { selectedGroupID = groupID; selectedSnippetID = edited.id }
+        }
         notify()
     }
 
@@ -262,23 +275,6 @@ final class SnippetManager: ObservableObject {
             return
         }
         groups[gIdx].snippets = reordered
-        notify()
-    }
-
-    func moveSnippet(_ snippet: Snippet, from sourceGroupID: UUID, to targetGroupID: UUID) {
-        guard let srcIdx = groups.firstIndex(where: { $0.id == sourceGroupID }),
-              let tgtIdx = groups.firstIndex(where: { $0.id == targetGroupID })
-        else { return }
-        guard db.moveSnippet(id: snippet.id, toGroup: targetGroupID, sortOrder: groups[tgtIdx].snippets.count) else {
-            reportDatabaseWriteFailure()
-            return
-        }
-        groups[srcIdx].snippets.removeAll { $0.id == snippet.id }
-        groups[tgtIdx].snippets.append(snippet)
-        if selectedGroupID == sourceGroupID {
-            selectedGroupID = targetGroupID
-            selectedSnippetID = snippet.id
-        }
         notify()
     }
 

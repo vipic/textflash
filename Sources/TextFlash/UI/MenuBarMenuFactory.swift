@@ -4,7 +4,7 @@ struct MenuBarMenuActions {
     let openSnippets: Selector
     let checkUpdates: Selector
     let openSettings: Selector
-    let addUnicodeCurrent: Selector
+    let openAbout: Selector
     let quit: Selector
     let openDebug: Selector?
 }
@@ -49,10 +49,10 @@ enum MenuBarMenuFactory {
         ))
 
         menu.addItem(item(
-            title: L10n.t("menu.unicode.addCurrent"),
-            action: actions.addUnicodeCurrent,
+            title: L10n.t("menu.about"),
+            action: actions.openAbout,
             target: target,
-            symbolName: "character.textbox"
+            symbolName: "info.circle"
         ))
 
         menu.addItem(.separator())

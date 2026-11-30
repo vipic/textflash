@@ -10,9 +10,19 @@ struct SnippetEditView: View {
     @State private var description: String = ""
     @State private var selectedGroupID: UUID?
 
+    // 弹窗退出动画期间 manager.editMode 已经清空；校验仍应使用本次编辑的身份。
+    @State private var session: SnippetManager.EditMode
+    @State private var initialGroupID: UUID?
+    @State private var saving = false
     @State private var confirmDiscard = false
+
+    init(manager: SnippetManager) {
+        self.manager = manager
+        _session = State(initialValue: manager.editMode)
+        _initialGroupID = State(initialValue: manager.editingGroupID)
+    }
     private var isDirty: Bool {
-        abbreviation != (originalSnippet?.abbreviation ?? "") || expandedText != (originalSnippet?.expandedText ?? "") || description != (originalSnippet?.description ?? "") || selectedGroupID != manager.editingGroupID
+        abbreviation != (originalSnippet?.abbreviation ?? "") || expandedText != (originalSnippet?.expandedText ?? "") || description != (originalSnippet?.description ?? "") || selectedGroupID != initialGroupID
     }
     private func closeEditor() {
         if isDirty { confirmDiscard = true } else { manager.editMode = .inactive }
@@ -20,13 +30,13 @@ struct SnippetEditView: View {
 
     /// 是否为新建模式
     private var isNew: Bool {
-        if case .new = manager.editMode { return true }
+        if case .new = session { return true }
         return false
     }
 
     /// 原始片段（编辑模式下）
     private var originalSnippet: Snippet? {
-        if case .existing(let s) = manager.editMode { return s }
+        if case .existing(let s) = session { return s }
         return nil
     }
 
@@ -39,7 +49,7 @@ struct SnippetEditView: View {
     }
 
     private var hasAbbreviationConflict: Bool {
-        manager.abbreviationExists(trimmedAbbreviation, excluding: originalSnippet?.id)
+        !saving && manager.abbreviationExists(trimmedAbbreviation, excluding: originalSnippet?.id)
     }
 
     private var variablePreview: (text: String, diagnostics: [VariableProcessor.Diagnostic]) {
@@ -58,11 +68,11 @@ struct SnippetEditView: View {
             EditPalette.window
                 .ignoresSafeArea()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 8) {
                 editHeader
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
                         formSection {
                             groupPicker
                             abbreviationField
@@ -166,10 +176,10 @@ struct SnippetEditView: View {
     }
 
     private func formSection<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             content()
         }
-        .padding(14)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(EditPalette.glass)
         .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -281,7 +291,7 @@ struct SnippetEditView: View {
                     .monospacedDigit()
             }
             PlainTextEditor(text: $expandedText)
-                .frame(minHeight: 180)
+                .frame(maxWidth: .infinity)
                 .background(EditPalette.field)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(
@@ -342,7 +352,7 @@ struct SnippetEditView: View {
     // MARK: - 逻辑
 
     private func populateFields() {
-        switch manager.editMode {
+        switch session {
         case .new(let gid):
             abbreviation = ""
             expandedText = ""
@@ -352,7 +362,7 @@ struct SnippetEditView: View {
             abbreviation = snippet.abbreviation
             expandedText = snippet.expandedText
             description = snippet.description
-            selectedGroupID = manager.editingGroupID
+            selectedGroupID = initialGroupID
         case .inactive:
             break
         }
@@ -370,15 +380,13 @@ struct SnippetEditView: View {
               let gid = selectedGroupID
         else { return }
 
-        switch manager.editMode {
+        guard !saving else { return }
+        saving = true
+        defer { if manager.operationErrorMessage != nil { saving = false } }
+        switch session {
         case .new:
             manager.addSnippet(abbreviation: abbr, expandedText: expanded, description: desc, toGroup: gid)
         case .existing(let original):
-            // 分组改变时先移动到目标分组
-            if let originalGroupID = manager.groupID(containing: original.id), gid != originalGroupID {
-                manager.moveSnippet(original, from: originalGroupID, to: gid)
-                guard manager.operationErrorMessage == nil else { return }
-            }
             manager.updateSnippet(original, abbreviation: abbr, expandedText: expanded, description: desc, inGroup: gid)
         case .inactive:
             break
@@ -499,6 +507,16 @@ struct PlainTextEditor: NSViewRepresentable {
         context.coordinator.lastBoundText = text
         textView.string = text
         return scrollView
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView scrollView: NSScrollView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0,
+              let view = scrollView.documentView as? NSTextView, let font = view.font else { return nil }
+        let inset = view.textContainerInset
+        let padding = view.textContainer?.lineFragmentPadding ?? 5
+        let usable = max(1, width - 2 * (inset.width + padding))
+        let measured = ((text + "\u{200B}") as NSString).boundingRect(with: NSSize(width: usable, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        return CGSize(width: width, height: min(220, max(44, ceil(measured.height) + 2 * inset.height + 4)))
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {

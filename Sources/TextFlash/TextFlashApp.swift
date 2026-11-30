@@ -517,27 +517,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func addCurrentAppToUnicodeInput() {
-        guard let app = EventController.shared.exclusionTargetApplication() else {
-            showSimpleAlert(
-                title: L10n.t("unicodeApps.addFailed.title"),
-                message: L10n.t("unicodeApps.addFailed.message")
-            )
-            return
-        }
-        var bundleIDs = EventController.shared.unicodeBundleIDs
-        bundleIDs.insert(app.bundleID)
-        EventController.shared.unicodeBundleIDs = bundleIDs
-    }
-
-    private func showSimpleAlert(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .informational
-        alert.runModal()
-    }
-
 #if DEBUG
     @objc func openDebugWindow() {
         if let existing = debugWindow {

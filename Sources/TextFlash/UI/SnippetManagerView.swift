@@ -68,6 +68,14 @@ struct SnippetManagerView: View {
         .onChange(of: manager.filteredSnippetItems.map(\.id)) { visible in
             multipleIDs.formIntersection(visible)
         }
+        .background {
+            Button("") {
+                if multipleIDs.count > 1 { confirmBatchDeletion = true }
+                else if let id = manager.selectedSnippetID, let groupID = manager.groupID(containing: id), let snippet = manager.groups.first(where: { $0.id == groupID })?.snippets.first(where: { $0.id == id }) {
+                    pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: groupID)
+                }
+            }.keyboardShortcut(.delete, modifiers: .command).hidden().disabled(searching || manager.editMode != .inactive)
+        }
         .onChange(of: manager.selectedGroupID) { _ in multipleIDs.removeAll() }
         .alert(L10n.f("snippet.deleteBatch", multipleIDs.count), isPresented: $confirmBatchDeletion) {
             Button(L10n.t("common.cancel"), role: .cancel) {}
@@ -204,15 +212,6 @@ struct SnippetManagerView: View {
                 toolbarIcon("folder", help: L10n.t("backup.open")) {
                     do { try SnippetBackupArchiver.openDirectory() } catch { importExportError = error.localizedDescription }
                 }
-                Menu {
-                    Button(L10n.t("menu.settings")) { AppDelegate.shared?.openSettingsWindow() }
-                    Button(L10n.t("menu.about")) { AppDelegate.shared?.showAbout() }
-                    Divider()
-                    Button(L10n.t("menu.quit")) { NSApp.terminate(nil) }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).fixedSize()
-                .accessibilityLabel(L10n.t("menu.more"))
-                .help(L10n.t("menu.more"))
                 toolbarIcon("square.and.arrow.down", help: L10n.t("snippets.toolbar.import")) {
                     importSnippets()
                 }
@@ -541,7 +540,7 @@ struct SnippetManagerView: View {
 
                 }
 
-                SyntaxHighlightedText(text: snippet.expandedText, singleLine: true)
+                SyntaxHighlightedText(text: snippet.expandedText, compact: true)
                     .font(.system(size: 12))
             }
             .padding(.horizontal, 12)
@@ -564,7 +563,8 @@ struct SnippetManagerView: View {
         }
         Divider()
         Button(L10n.t("common.delete"), role: .destructive) {
-            pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: groupID)
+            if multipleIDs.count > 1 && multipleIDs.contains(snippet.id) { confirmBatchDeletion = true }
+            else { pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: groupID) }
         }
     }
 
@@ -581,7 +581,6 @@ struct SnippetManagerView: View {
         if multipleIDs.count > 1 {
             VStack(spacing: 12) {
                 Text(L10n.f("snippets.count", multipleIDs.count))
-                Button(L10n.t("common.delete"), role: .destructive) { confirmBatchDeletion = true }.keyboardShortcut(.delete, modifiers: .command).disabled(searching)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let sid = manager.selectedSnippetID,
            let snippet = manager.groups.lazy.flatMap(\.snippets).first(where: { $0.id == sid }) {
@@ -643,16 +642,6 @@ struct SnippetManagerView: View {
                         DetailField(label: L10n.t("edit.group"), value: group.name)
                         if let updatedAt = snippet.updatedAt {
                             DetailField(label: L10n.t("snippet.updated"), value: updatedAt.formatted(date: .abbreviated, time: .shortened))
-                        }
-                        HStack {
-                            Button(L10n.t("snippet.copy")) {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(snippet.expandedText, forType: .string)
-                                feedback = L10n.t("snippet.copied")
-                            }
-                            Button(L10n.t("common.delete"), role: .destructive) { pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: group.id) }
-                                .keyboardShortcut(.delete, modifiers: .command)
-                                .disabled(searching)
                         }
                     }
                 }

@@ -6,7 +6,7 @@
 
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
-| `Core/EventController.swift` | 用户在设置或右键菜单把应用加入 `TextFlashUnicodeBundleIDs`，列表内应用直接走 Unicode 注入 | 需要用户手动配置；菜单栏“当前应用用 Unicode 输入”依赖能取到目标应用，取不到时提示改用“选择应用” |
+| `Core/EventController.swift` | 列表 `TextFlashUnicodeBundleIDs` 中的应用直接走 Unicode 注入 | 保留历史配置和自动学习结果，不在设置或菜单中展示 |
 | `Core/EventController.swift` | AX 写入返回成功但 `AXNumberOfCharacters` / `AXSelectedTextRange` 快照未变化时，60ms 复查仍无变化则回退 Unicode 并把该 bundle id 自动写入列表 | 应用不暴露上述属性时无法判断，只能信任 AX；异步更新超过复查窗口的应用可能被误判（有重复写入风险，靠二次复查缓解）；自动学习只在能取到 bundle id 时生效 |
 | `Core/EventController.swift` | `lastNonTextFlashApplication` 记录最近一个非 TextFlash 前台应用；TextFlash 自身窗口内完全放行事件 | 这是菜单栏应用的通用处理，但它确实是按 bundle id 前缀 `com.nekutai.textflash` 写死的特例 |
 | `UI/MenuBarManager.swift`、`Utils/UpdateChecker.swift` | 开发版判定：版本号包含 `-dev` 或 bundle id 以 `.dev` 结尾 | 改名或改版本格式时需要同步 |
@@ -22,7 +22,7 @@
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
 | `Core/EventController.swift` | 把中文标点 `，。？、` 归一为 `, . ? \` 参与触发字符匹配 | 属于输入法场景定制，规则固定不可配置 |
-| `Core/EventController.swift` | 退格后等待 `max(20ms, 退格数 × 每字符延迟)`，默认每字符 20ms（覆盖 Telegram 类异步处理退格的应用） | 全局统一延迟，快应用也被拖慢；只有单一滑块可调 |
+| `Core/EventController.swift` | 退格后等待 `max(20ms, 退格数 × 每字符延迟)`，默认每字符 20ms（覆盖 Telegram 类异步处理退格的应用） | 全局统一延迟，快应用也被拖慢；兼容历史延迟配置，不再提供滑块 |
 | `Core/EventController.swift` | 优先 AX 写入选中文本，失败回退 Unicode；WebView（向上 10 层内出现 `AXWebArea`）直接走 Unicode | 属性不可观测时无法记录失败原因；层级上限写死 10 |
 | `Core/EventController.swift` | 通过 `AXIsSecureTextField` 与 `subrole == AXSecureTextField` 双重检测后禁止展开 | 检测逻辑散落在事件控制器；无法识别的自绘密码框可能漏判 |
 | `Core/EventController.swift` | 清除输入法组合（`discardMarkedText`）后固定等待 5ms 再发送退格；写入后固定等待 20ms 再移动光标 | 固定延时，极端慢速输入法可能仍错位 |

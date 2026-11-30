@@ -7,9 +7,6 @@ struct SettingsView: View {
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @State private var launchAtLogin = LoginItemController.isEnabled
     @State private var settingsErrorMessage: String?
-    @State private var confirmReset = false
-    @State private var showUnicodeApps = false
-    @State private var unicodeAppsCount = EventController.shared.unicodeBundleIDs.count
     @State private var showExclusions = false
     @State private var exclusionsCount = EventController.shared.excludedBundleIDs.count
 
@@ -26,9 +23,7 @@ struct SettingsView: View {
                     languageSection
                     launchSection
                     triggerModeSection
-                    timingSection
                     soundSection
-                    unicodeAppsSection
                     permissionSection
                     exclusionSection
                     versionSection
@@ -40,7 +35,6 @@ struct SettingsView: View {
                             }
                         }
                         Spacer()
-                        Button(L10n.t("settings.reset")) { confirmReset = true }
                     }.padding(8)
                 }
                 .padding(10)
@@ -50,28 +44,13 @@ struct SettingsView: View {
             .padding(18)
         }
         .frame(width: 620, height: min(690, (NSScreen.main?.visibleFrame.height ?? 740) - 60))
-        .alert(L10n.t("settings.reset.message"), isPresented: $confirmReset) {
-            Button(L10n.t("common.cancel"), role: .cancel) {}
-            Button(L10n.t("settings.reset"), role: .destructive) {
-                settings.language = .system
-                settings.triggerMatchingMode = .anywhere
-                settings.deletionSettleDelayPerCharacter = 20
-                settings.playExpansionSound = true
-            }
-        }
         .preferredColorScheme(.light)
-        .sheet(isPresented: $showUnicodeApps) {
-            UnicodeAppsSettingsView()
-        }
         .sheet(isPresented: $showExclusions) {
             ExcludedAppsSettingsView()
         }
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAccessibilityPermission()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .textFlashUnicodeAppsDidChange)) { _ in
-            unicodeAppsCount = EventController.shared.unicodeBundleIDs.count
         }
         .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             exclusionsCount = EventController.shared.excludedBundleIDs.count
@@ -220,27 +199,6 @@ struct SettingsView: View {
         }
     }
 
-    private var timingSection: some View {
-        SettingsSection(
-            icon: "timer",
-            title: L10n.t("settings.timing.title"),
-            subtitle: L10n.t("settings.timing.subtitle")
-        ) {
-            VStack(alignment: .trailing, spacing: 5) {
-                Text(L10n.f("settings.timing.delay", settings.deletionSettleDelayPerCharacter))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-                Slider(value: $settings.deletionSettleDelayPerCharacter, in: 5...80, step: 5)
-                    .frame(width: 180)
-                Text(L10n.f("settings.timing.effective", settings.deletionSettleDelayPerCharacter * 3))
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-            }
-        }
-    }
-
     private var soundSection: some View {
         SettingsSection(
             icon: "speaker.wave.2",
@@ -249,34 +207,6 @@ struct SettingsView: View {
         ) {
             Toggle(L10n.t("settings.sound.toggle"), isOn: $settings.playExpansionSound)
                 .toggleStyle(.switch)
-        }
-    }
-
-    private var unicodeAppsSection: some View {
-        SettingsSection(
-            icon: "keyboard.badge.ellipsis",
-            title: L10n.t("settings.unicodeApps.title"),
-            subtitle: L10n.t("settings.unicodeApps.subtitle"),
-            action: { showUnicodeApps = true }
-        ) {
-            HStack(spacing: 8) {
-                InfoPopoverButton(
-                    title: L10n.t("settings.unicodeApps.info.title"),
-                    message: L10n.t("settings.unicodeApps.info.message")
-                )
-
-                Text("\(unicodeAppsCount)")
-                    .font(.system(.body, design: .rounded))
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
-
-                Button(L10n.t("settings.unicodeApps.manage")) {
-                    showUnicodeApps = true
-                }
-            }
         }
     }
 

@@ -46,7 +46,7 @@ CGEvent tap（只订阅 keyDown）
 | AX 返回成功，但插入前后快照（`AXNumberOfCharacters` / `AXSelectedTextRange`）没有任何变化 | 60ms 后复查，仍无变化才按“静默忽略”处理：回退 `postUnicodeString`，并把当前应用写入 `unicodeInputBundleIDs` |
 | 快照不可读（应用不暴露上述属性） | 信任 AX 结果，不学习、不重复写入 |
 
-自动学习只记录 bundle id、写 `UserDefaults` 并广播 `.textFlashUnicodeAppsDidChange`；UI 里可随时移除。
+自动学习只记录 bundle id、写 `UserDefaults` 并广播 `.textFlashUnicodeAppsDidChange`；图形界面不展示兼容性列表，CLI 配置仍可迁移。
 
 Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，绕过键盘布局映射，但会经过目标应用的正常按键/输入法链路，因此慢应用需要更长的删除等待。
 
@@ -57,7 +57,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `Core/` | 数据模型、事件监听与注入、Trie 匹配、变量处理 |
 | `CLI/` | GUI 启动前的片段/配置导入导出 |
 | `Persistence/` | SQLite、UserDefaults、导入前备份、设置模型与本地化入口 |
-| `Settings/` | 设置窗口、Unicode 输入与排除应用管理 |
+| `Settings/` | 设置窗口与排除应用管理 |
 | `UI/` | 菜单栏、片段管理/编辑、主题、语法高亮、调试面板、更新与关于窗口 |
 | `Utils/` | 资源包定位、版本显示、登录项、更新检查与安装脚本生成 |
 | `Resources/` | 本地化字符串、图标、随应用分发的备份/恢复脚本 |
@@ -83,7 +83,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | Key | 含义 |
 | --- | --- |
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
-| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20，界面范围 5–80 |
+| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20，兼容既有配置，不在界面展示 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
 | `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
@@ -107,12 +107,12 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 | 窗口 | 默认尺寸 | 说明 |
 | --- | --- | --- |
 | 片段管理 | 1040×640（最小 960×560） | 分组侧栏 + 片段列表 + 详情，支持导入导出与搜索 |
-| 设置 | 宽 620，高按屏幕限制，内容可滚动 | 语言、开机启动、触发边界、替换时序、完成提示音、Unicode 应用、权限、排除应用、版本 |
+| 设置 | 宽 620，高按屏幕限制，内容可滚动 | 语言、开机启动、触发边界、完成提示音、权限、排除应用、版本 |
 | 关于 | 320×300 | 版本、构建号、说明 |
 | 更新 | 420 宽自适应 | 检查/下载/安装/错误状态 |
 | 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写 |
 
-菜单栏左键打开片段管理，右键弹出菜单（打开片段管理、检查更新、设置 ⌘,、当前应用用 Unicode 输入、DEBUG 下调试面板、退出 ⌘Q）。开发版（版本号含 `-dev` 或 bundle id 以 `.dev` 结尾）会禁用检查更新并使用 `MenuBarIconDev`。
+菜单栏左键打开片段管理，右键弹出菜单（打开片段管理、检查更新、设置 ⌘,、关于、DEBUG 下调试面板、退出 ⌘Q）。开发版（版本号含 `-dev` 或 bundle id 以 `.dev` 结尾）会禁用检查更新并使用 `MenuBarIconDev`。
 
 设置窗口与片段窗口都使用 `isReleasedWhenClosed = false` + `willCloseNotification` 清理引用，避免悬垂窗口指针。
 
