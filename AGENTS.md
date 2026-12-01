@@ -4,13 +4,13 @@
 
 ## 项目专属规则
 
-- 当前模块、数据流和关键不变量见 `docs/architecture/README.md`；开发、发布和定制化说明分别见 `docs/DEVELOPMENT.md`、`docs/RELEASE.md` 与 `docs/customization-inventory.md`，不要在本文件复制完整目录树。
+- 当前模块、数据流和关键不变量见[架构与模块](docs/architecture/README.md)；开发、发布和定制化说明分别见 `docs/DEVELOPMENT.md`、`docs/RELEASE.md` 与 `docs/customization-inventory.md`，不要在本文件复制完整目录树。
 - 全局 CGEvent tap 回调保持轻量，注入事件不得被自身再次处理；安全输入框必须禁止展开。
 - 辅助功能授权依赖稳定代码身份。开发和正式构建均使用既有签名链路，证书缺失时停止，不回退到 ad-hoc。
 - 新增按应用或场景写死的兼容逻辑时同步定制化清单，并优先考虑现有可配置入口。
 - 修改后先运行 `mise tasks`，统一执行 `mise run check`；涉及真实文本注入、权限或更新安装时补做对应人工验收。
 
-<!-- workspace-policy:start hash=455b68d68455 -->
+<!-- workspace-policy:start hash=b54e4a89e85a -->
 ## 跨项目统一规则
 
 以下区块由私有 `workspace-meta` 生成；项目专属规则请写在区块外。
@@ -71,4 +71,8 @@
 - [SWIFT-006] 安装应用内更新前必须校验目标 bundle id、预期版本和代码签名 designated requirement，不得只比较证书名称或 Team ID。
 - [SWIFT-007] 替换现有 App 前先备份旧版本；复制失败或安装后版本不符时恢复旧 App，并保留诊断日志和用户可见错误。
 - [SWIFT-008] 更新 helper 的日志和用户可见错误写入应用专属数据目录，不使用固定的世界可写临时路径；展示错误前限制读取大小，且不得包含凭据或用户内容。
+
+### 零依赖工具
+
+- [ZERO-001] 保持零第三方运行时依赖，并提供一条无网络、无副作用的校验命令；数据源异常时明确报错停止。
 <!-- workspace-policy:end -->
