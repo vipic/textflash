@@ -1,7 +1,5 @@
 "menu.openSnippets" = "Open Snippets…";
 "menu.settings" = "Settings…";
-"menu.more" = "More Actions";
-"menu.unicode.addCurrent" = "Use Unicode for This App";
 "menu.debug" = "Debug Panel…";
 "menu.checkUpdates" = "Check for Updates…";
 "menu.about" = "About TextFlash";
@@ -16,12 +14,11 @@
 "settings.title" = "Settings";
 "settings.subtitle" = "Adjust TextFlash language, permissions, and app behavior.";
 "settings.language.title" = "Language";
-"settings.language.subtitle" = "Change the display language for menus, settings, and diagnostics.";
+"settings.language.subtitle" = "Choose the display language for TextFlash.";
 "settings.language.system" = "System";
 "settings.launch.title" = "Launch at Login";
 "settings.launch.subtitle" = "Start TextFlash automatically after you sign in to macOS.";
 "settings.launch.toggle" = "Open at login";
-"settings.launch.failed.title" = "Cannot Update Launch at Login";
 "settings.triggerMode.title" = "Trigger Boundary";
 "settings.triggerMode.subtitle" = "Control whether abbreviations can expand at the end of ordinary words.";
 "settings.triggerMode.anywhere" = "Anywhere";
@@ -36,18 +33,9 @@
 "settings.exclusions.manage" = "Manage";
 "settings.exclusions.info.title" = "Why exclude apps?";
 "settings.exclusions.info.message" = "Some apps are not good targets for automatic expansion, such as games, remote desktops, virtual machines, or tools that handle shortcuts themselves. Excluded apps pause TextFlash triggers to avoid accidental replacements.";
-"settings.timing.title" = "Replacement Timing";
-"settings.timing.subtitle" = "Some chat apps process deletion slowly. Increase this delay if replacements appear shifted.";
-"settings.timing.delay" = "%.0f ms per character";
-"settings.timing.effective" = "A 3-character abbreviation waits about %.0f ms";
 "settings.sound.title" = "Completion Sound";
 "settings.sound.subtitle" = "Play the built-in chime after a successful expansion so you know the replacement landed.";
 "settings.sound.toggle" = "Play sound";
-"settings.unicodeApps.title" = "Unicode Input Apps";
-"settings.unicodeApps.subtitle" = "Apps in this list use Unicode input instead of standard Accessibility text insertion.";
-"settings.unicodeApps.manage" = "Manage";
-"settings.unicodeApps.info.title" = "Why use Unicode input?";
-"settings.unicodeApps.info.message" = "Some apps accept typed text but do not reliably support standard Accessibility text insertion. Adding them here makes TextFlash use Unicode key input instead, which can improve replacement reliability in chat apps, editors, and cross-platform apps. If an app silently ignores Accessibility writes, TextFlash adds it to this list automatically.";
 "settings.version.title" = "Version & Updates";
 "settings.version.subtitle" = "Current version v%@ · Build %@";
 "settings.version.check" = "Check for Updates";
@@ -60,15 +48,6 @@
 "exclusions.remove" = "Remove from exclusions";
 "exclusions.addFailed.title" = "Cannot Add App";
 "exclusions.addFailed.message" = "Switch back to the target app first, or use Choose App.";
-
-"unicodeApps.title" = "Unicode Input Apps";
-"unicodeApps.choose" = "Choose App";
-"unicodeApps.addCurrent" = "Add Current App";
-"unicodeApps.clear" = "Clear List";
-"unicodeApps.empty" = "No apps use Unicode input";
-"unicodeApps.remove" = "Remove from list";
-"unicodeApps.addFailed.title" = "Cannot Add App";
-"unicodeApps.addFailed.message" = "Switch back to the target app first, or use Choose App.";
 
 "common.cancel" = "Cancel";
 "common.confirm" = "OK";
@@ -104,10 +83,6 @@
 "snippets.detail.title" = "Snippet Details";
 "snippets.expandedText" = "Expanded Text";
 "snippets.detail.empty" = "Select a snippet to view details";
-"snippets.empty.createGroup" = "Click + to create the first group";
-"snippets.empty.selectGroup" = "Select a group from the sidebar";
-"snippets.empty.noMatches" = "No matching snippets";
-"snippets.empty.createSnippet" = "Click + in the toolbar to create a snippet";
 "snippets.toolbar.import" = "Import Snippets";
 "snippets.toolbar.export" = "Export Snippets";
 "snippets.toolbar.newSnippet" = "New Snippet";
@@ -163,13 +138,9 @@
 "backup.open" = "Open Backups Folder";
 "order.up" = "Move Up";
 "order.down" = "Move Down";
-"snippet.copy" = "Copy Template";
-"snippet.copied" = "Template copied";
 "snippet.imported" = "Snippets imported";
 "snippet.exported" = "Snippets exported";
 "search.clear" = "No matches · Clear search";
-"settings.reset" = "Reset General Settings";
-"settings.reset.message" = "Reset language, trigger mode, timing and sound? Snippets and app lists will not change.";
 "update.dev" = "Updates disabled in development builds";
 "update.checkFailed" = "Could not retrieve release information. Please try again later.";
 "about.help" = "User Guide";

@@ -290,28 +290,10 @@ private struct InfoPopoverButton: View {
     }
 }
 
-private struct UnicodeAppsSettingsView: View {
-    var body: some View {
-        ManagedApplicationsSettingsView(configuration: .unicodeInput)
-    }
-}
-
 private struct ExcludedAppsSettingsView: View {
-    var body: some View {
-        ManagedApplicationsSettingsView(configuration: .exclusions)
-    }
-}
-
-private struct ManagedApplicationsSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    let configuration: ManagedApplicationsConfiguration
-    @State private var bundleIDs: [String]
+    @State private var bundleIDs = EventController.shared.excludedBundleIDs.sorted()
     @State private var errorMessage: String?
-
-    init(configuration: ManagedApplicationsConfiguration) {
-        self.configuration = configuration
-        _bundleIDs = State(initialValue: configuration.bundleIDs.sorted())
-    }
 
     var body: some View {
         ZStack {
@@ -329,10 +311,10 @@ private struct ManagedApplicationsSettingsView: View {
         }
         .frame(width: 520, height: 420)
         .preferredColorScheme(.light)
-        .onReceive(NotificationCenter.default.publisher(for: configuration.notificationName)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             refresh()
         }
-        .alert(L10n.t(configuration.addFailedTitleKey), isPresented: Binding(
+        .alert(L10n.t("exclusions.addFailed.title"), isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
@@ -344,29 +326,29 @@ private struct ManagedApplicationsSettingsView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: configuration.icon)
+            Image(systemName: "nosign.app")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(SettingsPalette.accent)
                 .frame(width: 30, height: 30)
                 .background(SettingsPalette.accent.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            Text(L10n.t(configuration.titleKey))
+            Text(L10n.t("exclusions.title"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(SettingsPalette.primaryText)
 
             Spacer()
 
             HStack(spacing: 6) {
-                sheetIconButton("scope", help: L10n.t(configuration.addCurrentKey)) {
+                sheetIconButton("scope", help: L10n.t("exclusions.addCurrent")) {
                     addCurrentApplication()
                 }
 
-                sheetIconButton("plus", help: L10n.t(configuration.chooseKey)) {
+                sheetIconButton("plus", help: L10n.t("exclusions.choose")) {
                     chooseApplication()
                 }
 
-                sheetIconButton("trash", help: L10n.t(configuration.clearKey), disabled: bundleIDs.isEmpty) {
+                sheetIconButton("trash", help: L10n.t("exclusions.clear"), disabled: bundleIDs.isEmpty) {
                     clearAll()
                 }
 
@@ -384,10 +366,10 @@ private struct ManagedApplicationsSettingsView: View {
     private var content: some View {
         if bundleIDs.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: configuration.emptyIcon)
+                Image(systemName: "checkmark.circle")
                     .font(.system(size: 30, weight: .light))
                     .foregroundColor(SettingsPalette.mutedText.opacity(0.55))
-                Text(L10n.t(configuration.emptyKey))
+                Text(L10n.t("exclusions.empty"))
                     .font(.system(size: 13))
                     .foregroundColor(SettingsPalette.secondaryText)
             }
@@ -436,7 +418,7 @@ private struct ManagedApplicationsSettingsView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .help(L10n.t(configuration.removeKey))
+            .help(L10n.t("exclusions.remove"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
@@ -467,48 +449,44 @@ private struct ManagedApplicationsSettingsView: View {
 
     private func chooseApplication() {
         let panel = NSOpenPanel()
-        panel.title = L10n.t(configuration.chooseKey)
+        panel.title = L10n.t("exclusions.choose")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.applicationBundle]
 
         guard panel.runModal() == .OK else { return }
-        var values = configuration.bundleIDs
+        var values = EventController.shared.excludedBundleIDs
         for url in panel.urls {
             if let bundleID = Bundle(url: url)?.bundleIdentifier {
                 values.insert(bundleID)
             }
         }
-        configuration.setBundleIDs(values)
+        EventController.shared.excludedBundleIDs = values
         refresh()
     }
 
     private func addCurrentApplication() {
         guard let app = EventController.shared.exclusionTargetApplication() else {
-            errorMessage = L10n.t(configuration.addFailedMessageKey)
+            errorMessage = L10n.t("exclusions.addFailed.message")
             return
         }
-        var values = configuration.bundleIDs
-        values.insert(app.bundleID)
-        configuration.setBundleIDs(values)
+        EventController.shared.excludedBundleIDs.insert(app.bundleID)
         refresh()
     }
 
     private func remove(_ bundleID: String) {
-        var values = configuration.bundleIDs
-        values.remove(bundleID)
-        configuration.setBundleIDs(values)
+        EventController.shared.excludedBundleIDs.remove(bundleID)
         refresh()
     }
 
     private func clearAll() {
-        configuration.setBundleIDs([])
+        EventController.shared.excludedBundleIDs = []
         refresh()
     }
 
     private func refresh() {
-        bundleIDs = configuration.bundleIDs.sorted()
+        bundleIDs = EventController.shared.excludedBundleIDs.sorted()
     }
 
     private func appName(for bundleID: String) -> String {
@@ -528,104 +506,6 @@ private struct ManagedApplicationsSettingsView: View {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         icon.size = NSSize(width: 32, height: 32)
         return icon
-    }
-}
-
-private enum ManagedApplicationsConfiguration {
-    case unicodeInput
-    case exclusions
-
-    var titleKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.title"
-        case .exclusions: return "exclusions.title"
-        }
-    }
-
-    var chooseKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.choose"
-        case .exclusions: return "exclusions.choose"
-        }
-    }
-
-    var addCurrentKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.addCurrent"
-        case .exclusions: return "exclusions.addCurrent"
-        }
-    }
-
-    var clearKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.clear"
-        case .exclusions: return "exclusions.clear"
-        }
-    }
-
-    var emptyKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.empty"
-        case .exclusions: return "exclusions.empty"
-        }
-    }
-
-    var removeKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.remove"
-        case .exclusions: return "exclusions.remove"
-        }
-    }
-
-    var addFailedTitleKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.addFailed.title"
-        case .exclusions: return "exclusions.addFailed.title"
-        }
-    }
-
-    var addFailedMessageKey: String {
-        switch self {
-        case .unicodeInput: return "unicodeApps.addFailed.message"
-        case .exclusions: return "exclusions.addFailed.message"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .unicodeInput: return "keyboard.badge.ellipsis"
-        case .exclusions: return "nosign.app"
-        }
-    }
-
-    var emptyIcon: String {
-        switch self {
-        case .unicodeInput: return "keyboard"
-        case .exclusions: return "checkmark.circle"
-        }
-    }
-
-    var notificationName: Notification.Name {
-        switch self {
-        case .unicodeInput: return .textFlashUnicodeAppsDidChange
-        case .exclusions: return .textFlashExclusionsDidChange
-        }
-    }
-
-    var bundleIDs: Set<String> {
-        switch self {
-        case .unicodeInput: return EventController.shared.unicodeBundleIDs
-        case .exclusions: return EventController.shared.excludedBundleIDs
-        }
-    }
-
-    func setBundleIDs(_ bundleIDs: Set<String>) {
-        switch self {
-        case .unicodeInput:
-            EventController.shared.unicodeBundleIDs = bundleIDs
-        case .exclusions:
-            EventController.shared.excludedBundleIDs = bundleIDs
-        }
     }
 }
 

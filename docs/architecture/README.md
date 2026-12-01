@@ -46,7 +46,7 @@ CGEvent tap（只订阅 keyDown）
 | AX 返回成功，但插入前后快照（`AXNumberOfCharacters` / `AXSelectedTextRange`）没有任何变化 | 60ms 后复查，仍无变化才按“静默忽略”处理：回退 `postUnicodeString`，并把当前应用写入 `unicodeInputBundleIDs` |
 | 快照不可读（应用不暴露上述属性） | 信任 AX 结果，不学习、不重复写入 |
 
-自动学习只记录 bundle id、写 `UserDefaults` 并广播 `.textFlashUnicodeAppsDidChange`；图形界面不展示兼容性列表，CLI 配置仍可迁移。
+自动学习只将应用的 bundle id 写入 `UserDefaults`，并广播 `.textFlashUnicodeAppsDidChange`。
 
 Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，绕过键盘布局映射，但会经过目标应用的正常按键/输入法链路，因此慢应用需要更长的删除等待。
 
@@ -83,7 +83,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | Key | 含义 |
 | --- | --- |
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
-| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20，兼容既有配置，不在界面展示 |
+| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
 | `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
@@ -91,9 +91,9 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashLastUpdateCheck` | 上次检查更新时间（24 小时间隔） |
 | `TextFlashLastReleaseNotes` | 最近一次 Release 说明缓存 |
 
-Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，界面据此刷新计数与列表。
+Bundle id 列表在写入前排序；排除列表变更时，界面据通知刷新计数与列表。
 
-### 命令行走廊
+### 命令行导入导出
 
 `CLIController` 复用同一套数据库与设置：
 

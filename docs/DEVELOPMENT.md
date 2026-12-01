@@ -65,16 +65,14 @@ mise run deploy   # 等价于 ./deploy.sh
 5. 覆盖 `Contents/MacOS/TextFlash`，复制 `AppIcon.icns`、SwiftPM 资源包 `TextFlash_TextFlash.bundle`、`Tools/*.sh`（并赋可执行位）。
 6. 版本号写入 `Info.plist`：`<最近 tag>-dev+<short hash>`，`CFBundleVersion` 为 short hash，bundle id 固定 `com.nekutai.textflash.dev`。
 7. 删除旧 `_CodeSignature` 后 `codesign --force --deep --sign <身份>`；失败即退出，不回退 ad-hoc。
-8. `open` 开发版应用。
-
-调试构建可通过“Debug 版右键菜单 → 调试面板”查看 tap 状态、输入缓冲、缩写表与事件日志尾部（面板读取 `/tmp/textflash_events.log`，该文件只有在额外打开日志写入时才存在，见 [`customization-inventory.md`](customization-inventory.md)）。
+8. 后台启动开发版。点击菜单栏图标打开片段管理，右键选择「调试面板」可查看键盘监听状态、输入缓冲和已加载的缩写。
 
 ## 资源与本地化
 
 - `Sources/TextFlash/Resources/Assets/`：`AppIcon.icns`、`MenuBarIcon.svg`、`MenuBarIconDev.svg`。
 - `Sources/TextFlash/Resources/zh-Hans.lproj`、`en.lproj`：全部用户可见文案；新增 key 必须同时补齐两种语言。
 - `Sources/TextFlash/Resources/Tools/`：`textflash-backup.sh`、`textflash-restore.sh`，随应用分发，`release.sh` 会校验可执行位。
-- `Resources/`（仓库根）：DMG 背景图；`scripts/layout_dmg.m` 在后台生成 Finder 视图布局，不打开卷窗口。`mise run deploy` 在后台启动开发版，点击菜单栏图标即可打开面板。
+- `Resources/`（仓库根）：DMG 背景图；`scripts/layout_dmg.m` 在后台生成 Finder 视图布局，不打开卷窗口。
 
 本地化读取走 `L10n.t` / `L10n.f`，直接读 `UserDefaults` 中的语言键，因此后台线程也可安全调用。资源包必须通过 `AppResourceBundle.main` 定位：打包后的 `.app` 里不得触发 `Bundle.module`，否则 SwiftPM 会去探测 `~/Documents/.../.build` 路径并弹出“文件与文件夹”授权窗口。
 
