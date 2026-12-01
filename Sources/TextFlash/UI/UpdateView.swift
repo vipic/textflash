@@ -7,6 +7,7 @@ enum UpdateState {
     case downloading(progress: Double)
     case installing
     case error(String)
+    case installationFailed(message: String, logURL: URL?)
 }
 
 struct UpdateView: View {
@@ -98,12 +99,17 @@ struct UpdateView: View {
                 ProgressView()
                     .scaleEffect(0.7)
                     .frame(width: 18, height: 18)
-            case .error:
-                Text(L10n.t("update.failed"))
+            case .error, .installationFailed:
+                Text(L10n.t(failureTitleKey))
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(SoftTheme.primaryText)
             }
         }
+    }
+
+    private var failureTitleKey: String {
+        if case .installationFailed = state { return "update.installationFailed" }
+        return "update.failed"
     }
 
     private func lastCheckedRow(_ date: Date) -> some View {
@@ -139,7 +145,7 @@ struct UpdateView: View {
             Text(L10n.t("update.installingMessage"))
                 .font(.system(size: 13))
                 .foregroundColor(SoftTheme.secondaryText)
-        case .error(let message):
+        case .error(let message), .installationFailed(let message, _):
             Text(message)
                 .font(.system(size: 13))
                 .foregroundColor(SoftTheme.secondaryText)
@@ -225,9 +231,14 @@ struct UpdateView: View {
             }
         case .installing, .checking:
             EmptyView()
-        case .error:
+        case .error, .installationFailed:
             HStack {
                 Spacer()
+                if case .installationFailed(_, let logURL?) = state {
+                    Button(L10n.t("update.showInstallLog")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([logURL])
+                    }
+                }
                 Button(L10n.t("update.ok")) { onCancel?() }
             }
         }

@@ -187,7 +187,6 @@
 "import.group" = "存在空分组名称";
 "import.text" = "片段的展开文本为空";
 "import.duplicate" = "存在重复缩写";
-"logs.open" = "打开诊断目录";
 
 "about.title" = "关于 TextFlash";
 "about.version" = "版本";
@@ -199,7 +198,9 @@
 "update.upToDate" = "TextFlash 已是最新版本";
 "update.available" = "发现新版本";
 "update.checking" = "正在检查更新…";
-"update.failed" = "更新检查失败";
+"update.failed" = "更新失败";
+"update.installationFailed" = "更新安装失败";
+"update.showInstallLog" = "在 Finder 中显示安装日志";
 "update.current" = "当前";
 "update.latest" = "最新";
 "update.whatsNew" = "更新内容";

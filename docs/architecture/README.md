@@ -129,7 +129,7 @@ Bundle id 列表在写入前排序；变更通过 `NotificationCenter` 广播，
 - `AppVersion.displayCurrent` 优先取 Info.plist 的 `CFBundleShortVersionString`，占位版本回退 `0.1.0`；`displayBuild` 在生成值为 `0` 时回退 bundle 版本。
 - 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过；手动检查不受此限制，开发版跳过；仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
 - 安装：写入临时脚本并由 `nohup` 拉起，脚本等待当前进程退出 → 挂载 DMG → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、比较 designated requirement（同证书 `Nekutai` 轮换放行）→ 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
-- 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除。
+- 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除错误报告。仅在安装失败窗口且日志可读取时提供 Finder 定位入口。
 
 ## 必须保持的不变量
 

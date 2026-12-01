@@ -317,14 +317,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { return }
 
         try? FileManager.default.removeItem(at: url)
-        showUpdateErrorWindow(message: message)
+        let logURL = url.deletingLastPathComponent().appendingPathComponent("update.log")
+        showUpdateErrorWindow(message: message, logURL: FileManager.default.isReadableFile(atPath: logURL.path) ? logURL : nil)
     }
 
-    private func showUpdateErrorWindow(message: String) {
+    private func showUpdateErrorWindow(message: String, logURL: URL?) {
         updateWindow?.close()
+        let state = UpdateState.installationFailed(message: message, logURL: logURL)
 
         let hostingView = NSHostingView(rootView: UpdateView(
-            state: .error(message),
+            state: state,
             releaseNotes: nil,
             currentVersion: nil,
             latestVersion: nil,
@@ -345,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
         hostingView.rootView = UpdateView(
-            state: .error(message),
+            state: state,
             releaseNotes: nil,
             currentVersion: nil,
             latestVersion: nil,

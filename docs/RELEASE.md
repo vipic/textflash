@@ -88,7 +88,7 @@ mise run logs:release -- --full  # 完整日志
 - 安装：把 DMG 移到临时目录、写出安装脚本并用 `/usr/bin/nohup` 拉起，然后应用退出。脚本参数为 `dmg 目标App 期望版本 当前PID 诊断目录`。
 - 安装校验：挂载 DMG → 确认存在 `TextFlash.app` → `CFBundleIdentifier == com.nekutai.textflash` → `CFBundleShortVersionString == 期望版本` → `codesign --verify --deep --strict` → 拒绝 `Signature=adhoc` → 比较当前与候选 App 的 designated requirement；不一致时只在双方 Authority 均为 `Nekutai` 时放行（证书轮换，辅助功能可能需重新授权），否则中止并提示手动下载。
 - 替换：`mv` 旧 App 为同目录隐藏备份 → `cp -R` 新 App → 复核版本 → 删除备份；复制失败或版本不符时恢复旧 App 并写错误报告。
-- 诊断：日志 `~/Library/Application Support/TextFlash/update.log`；错误写入同目录 `update_error.txt`，下次启动读取前 2 KB 展示后删除。日志与错误只包含路径/版本/校验结论，不包含用户内容。
+- 诊断：日志 `~/Library/Application Support/TextFlash/update.log`；错误写入同目录 `update_error.txt`，下次启动读取前 2 KB 展示后删除。若安装日志可读取，错误窗口提供「在 Finder 中显示安装日志」，直接定位日志文件。日志与错误只包含路径/版本/校验结论，不包含用户内容。
 
 ## 发布前检查清单
 

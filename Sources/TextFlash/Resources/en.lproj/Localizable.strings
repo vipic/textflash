@@ -187,7 +187,6 @@
 "import.group" = "A group has no name";
 "import.text" = "A snippet has no expansion";
 "import.duplicate" = "Duplicate abbreviations found";
-"logs.open" = "Open Diagnostics Folder";
 
 "about.title" = "About TextFlash";
 "about.version" = "Version";
@@ -199,7 +198,9 @@
 "update.upToDate" = "TextFlash is up to date";
 "update.available" = "Update Available";
 "update.checking" = "Checking for Updates…";
-"update.failed" = "Update Check Failed";
+"update.failed" = "Update Failed";
+"update.installationFailed" = "Update Installation Failed";
+"update.showInstallLog" = "Show Install Log in Finder";
 "update.current" = "Current";
 "update.latest" = "Latest";
 "update.whatsNew" = "What's New";

@@ -19,26 +19,17 @@ struct SettingsView: View {
                 headerBlock
 
                 ScrollView {
-                VStack(spacing: 10) {
-                    languageSection
-                    launchSection
-                    triggerModeSection
-                    soundSection
-                    permissionSection
-                    exclusionSection
-                    versionSection
-                    HStack {
-                        Button(L10n.t("backup.open")) { do { try SnippetBackupArchiver.openDirectory() } catch { settingsErrorMessage = error.localizedDescription } }
-                        Button(L10n.t("logs.open")) {
-                            guard let directory = UpdateChecker.updateDiagnosticsDirectory, NSWorkspace.shared.open(directory) else {
-                                settingsErrorMessage = L10n.t("db.directory"); return
-                            }
-                        }
-                        Spacer()
-                    }.padding(8)
-                }
-                .padding(10)
-                .glassContainer(cornerRadius: 16)
+                    VStack(spacing: 10) {
+                        languageSection
+                        launchSection
+                        triggerModeSection
+                        soundSection
+                        permissionSection
+                        exclusionSection
+                        versionSection
+                    }
+                    .padding(10)
+                    .glassContainer(cornerRadius: 16)
                 }
             }
             .padding(18)
