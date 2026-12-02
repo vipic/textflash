@@ -5,7 +5,7 @@
 ## 运行时形态
 
 - SwiftPM executable（`swift-tools-version: 6.0`，`swiftLanguageModes: [.v5]`），macOS 13+，零第三方依赖。
-- 菜单栏应用：`LSUIElement=true`，启动时 `NSApp.setActivationPolicy(.accessory)`；打开托管窗口时临时切换为 `.regular`，所有窗口关闭后再切回 `.accessory`（`AppDelegate.restoreAccessoryModeIfNoManagedWindows`）。
+- 菜单栏应用：`LSUIElement=true`，启动时 `NSApp.setActivationPolicy(.accessory)`；设置窗口只请求焦点，不改变激活策略；其他托管窗口临时使用 `.regular`，最后一个此类窗口关闭后切回 `.accessory`（`AppDelegate.restoreAccessoryModeIfNoManagedWindows`）。
 - 单例：`EventController.shared`（键盘监听与注入）、`AppSettings.shared`（设置读写）、`DatabaseManager.shared`（SQLite）、`MenuBarManager.shared`（状态栏）、`UpdateChecker.shared`（更新）。
 
 ### 启动顺序
@@ -82,7 +82,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 
 | Key | 含义 |
 | --- | --- |
-| `TextFlashPreferencesTheme` | 设置、片段管理及编辑窗口共用的外观：`automatic`（默认）/ `light` / `dark` |
+| `TextFlashPreferencesTheme` | 设置、片段管理及编辑窗口共用的外观：启动和切换时应用到 `NSApp.appearance`，`automatic`（默认）清除覆盖并实时跟随系统，`light` / `dark` 固定外观 |
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
 | `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |

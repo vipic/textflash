@@ -43,9 +43,9 @@ struct SettingsView: View {
         .languageDropdownLayer()
         .buttonStyle(PreferencesButtonStyle())
         .tint(SettingsPalette.accent)
-        .preferredColorScheme(theme.scheme)
+        .onChange(of: theme) { $0.apply() }
         .sheet(isPresented: $showExclusions) {
-            ExcludedAppsSettingsView().preferredColorScheme(theme.scheme)
+            ExcludedAppsSettingsView()
         }
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

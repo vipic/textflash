@@ -7,7 +7,6 @@ struct SnippetManagerView: View {
     @ObservedObject var manager: SnippetManager
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @ObservedObject private var settings = AppSettings.shared
-    @AppStorage(PreferencesTheme.key) private var theme = PreferencesTheme.automatic
     @State private var editingSearch = false
     @FocusState private var searching: Bool
     @State private var feedback: String?
@@ -58,7 +57,6 @@ struct SnippetManagerView: View {
         }
         .frame(minWidth: 960, idealWidth: 1040, minHeight: 560, idealHeight: 640)
         .scrollIndicators(.hidden)
-        .preferredColorScheme(theme.scheme)
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAccessibilityPermission()
@@ -87,7 +85,6 @@ struct SnippetManagerView: View {
             set: { if !$0 { manager.editMode = .inactive } }
         )) {
             SnippetEditView(manager: manager)
-                .preferredColorScheme(theme.scheme)
         }
         .alert(L10n.t("snippets.group.new.title"), isPresented: $showNewGroupAlert) {
             TextField(L10n.t("snippets.group.name"), text: $groupNameInput)

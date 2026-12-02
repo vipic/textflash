@@ -11,8 +11,17 @@ enum PreferencesPage: String, CaseIterable {
 enum PreferencesTheme: String, CaseIterable {
     static let key = "TextFlashPreferencesTheme"
     case automatic, light, dark
-    var scheme: ColorScheme? {
-        switch self { case .automatic: return nil; case .light: return .light; case .dark: return .dark }
+    static var saved: Self {
+        UserDefaults.standard.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .automatic
+    }
+
+    @MainActor func apply() {
+        // 清除 AppKit 外观覆盖，让已打开的托管窗口立即重新继承系统外观。
+        switch self {
+        case .automatic: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 }
 

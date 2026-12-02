@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var editKeyMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.shared = self
+        PreferencesTheme.saved.apply()
         // LSUIElement：隐藏 Dock 图标
         NSApp.setActivationPolicy(.accessory)
         setupApplicationMenu()
@@ -142,8 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func presentWindow(_ window: NSWindow) {
-        if NSApp.activationPolicy() != .regular {
+    private func presentWindow(_ window: NSWindow, requiresRegularPolicy: Bool = true) {
+        if requiresRegularPolicy, NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
         window.makeKeyAndOrderFront(nil)
@@ -153,7 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restoreAccessoryModeIfNoManagedWindows() {
         var managedWindows: [NSWindow?] = [
             snippetWindow,
-            settingsWindow,
             aboutWindow,
             updateWindow
         ]
@@ -234,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettingsWindow() {
         if let existing = settingsWindow {
-            presentWindow(existing)
+            presentWindow(existing, requiresRegularPolicy: false)
             return
         }
 
@@ -267,11 +267,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.settingsWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
             }
         }
 
-        presentWindow(window)
+        presentWindow(window, requiresRegularPolicy: false)
         settingsWindow = window
     }
 
