@@ -239,22 +239,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let hostingView = NSHostingView(rootView: SettingsView())
-        hostingView.sizingOptions = [.intrinsicContentSize]
+        hostingView.sizingOptions = []
 
         let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: NSSize(width: 620, height: 1)),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(origin: .zero, size: NSSize(width: 820, height: 560)),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = L10n.t("window.settings")
         window.isReleasedWhenClosed = false
         window.contentView = hostingView
-        let hadSavedFrame = window.setFrameUsingName("TextFlashSettingsWindow.v3")
-        window.setFrameAutosaveName("TextFlashSettingsWindow.v3")
-        // 高度由可见屏幕决定；autosave 只保留位置
-        let fitting = hostingView.fittingSize
-        window.setContentSize(NSSize(width: 620, height: max(fitting.height, 1)))
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.contentMinSize = NSSize(width: 720, height: 420)
+        let hadSavedFrame = window.setFrameUsingName("TextFlashSettingsWindow.v4")
+        window.setFrameAutosaveName("TextFlashSettingsWindow.v4")
         if !hadSavedFrame {
             window.center()
         }

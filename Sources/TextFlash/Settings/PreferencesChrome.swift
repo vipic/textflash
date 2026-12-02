@@ -1,0 +1,238 @@
+import SwiftUI
+
+enum PreferencesPage: String, CaseIterable {
+    case general, privacy, version
+    var title: String { L10n.t(self == .version ? "settings.version.title" : "settings.page.\(rawValue)") }
+    var icon: String {
+        switch self { case .general: return "slider.horizontal.3"; case .privacy: return "shield"; case .version: return "arrow.triangle.2.circlepath" }
+    }
+}
+
+enum PreferencesTheme: String, CaseIterable {
+    static let key = "TextFlashPreferencesTheme"
+    case automatic, light, dark
+    var scheme: ColorScheme? {
+        switch self { case .automatic: return nil; case .light: return .light; case .dark: return .dark }
+    }
+}
+
+struct PreferencesNavigation<Content: View>: View {
+    @Binding var page: PreferencesPage
+    @ViewBuilder var content: Content
+    @State private var expanded = true
+    @State private var query = ""
+    @State private var editingSearch = false
+    @FocusState private var searchFocus: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar.frame(width: expanded ? 196 : 0, alignment: .trailing).clipped()
+                .allowsHitTesting(expanded).accessibilityHidden(!expanded)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    glyph(page.icon)
+                    Text(page.title).font(.headline).accessibilityAddTraits(.isHeader)
+                }.padding(.leading, expanded ? 16 : 118).frame(height: 44)
+                ScrollView {
+                    content.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 22).padding(.bottom, 18)
+                }.scrollIndicators(.hidden)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(SettingsPalette.window, in: RoundedRectangle(cornerRadius: expanded ? 12 : 0))
+            .padding([.vertical, .trailing], expanded ? 6 : 0)
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                editingSearch = false
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { expanded.toggle() }
+            } label: {
+                glyph("sidebar.left").frame(width: 28, height: 28).contentShape(Rectangle())
+            }.buttonStyle(PreferencesButtonStyle(plain: true))
+            .accessibilityLabel(L10n.t(expanded ? "settings.sidebar.hide" : "settings.sidebar.show"))
+            .padding(.leading, expanded ? 158 : 80).padding(.top, expanded ? 14 : 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SettingsPalette.sidebar).ignoresSafeArea(.container, edges: .top)
+    }
+
+    private func glyph(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(SettingsPalette.secondaryText).frame(width: 18, height: 18).accessibilityHidden(true)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                glyph("magnifyingglass")
+                if editingSearch {
+                    TextField(L10n.t("settings.search"), text: $query).textFieldStyle(.plain).focused($searchFocus)
+                        .onAppear { searchFocus = true }.onChange(of: searchFocus) { if !$0 { editingSearch = false } }
+                        .onExitCommand { editingSearch = false }
+                } else {
+                    Button { editingSearch = true } label: {
+                        Text(query.isEmpty ? L10n.t("settings.search") : query)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(L10n.t("settings.search"))
+                }
+            }.padding(.horizontal, 5).frame(height: 28)
+            .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { editingSearch = true })
+            ForEach(PreferencesPage.allCases.filter { query.isEmpty || $0.title.localizedStandardContains(query) }, id: \.self) { item in
+                Button { editingSearch = false; page = item } label: {
+                    HStack(spacing: 7) { glyph(item.icon); Text(item.title); Spacer() }
+                        .padding(.horizontal, 5).frame(height: 28)
+                        .background(item == page ? SettingsPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(PreferencesButtonStyle(plain: true)).accessibilityAddTraits(item == page ? .isSelected : [])
+            }
+            Spacer()
+        }.padding(.horizontal, 10).padding(.top, 52).frame(width: 196)
+    }
+}
+
+struct PreferencesButtonStyle: ButtonStyle {
+    var plain = false
+    var prominent = false
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: plain ? 13 : 12, weight: .medium))
+            .padding(.horizontal, plain ? 0 : 10).frame(minHeight: plain ? 0 : 24)
+            .foregroundStyle(prominent ? SettingsPalette.onAccent : SettingsPalette.primaryText)
+            .background(plain ? .clear : prominent ? SettingsPalette.accent : SettingsPalette.selection, in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).fill(enabled && (hovered || configuration.isPressed) ? SettingsPalette.hover : .clear).allowsHitTesting(false) }
+            .contentShape(Rectangle()).onHover { hovered = $0 }.opacity(enabled ? 1 : 0.55)
+    }
+}
+
+struct PreferencesSegments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    @State private var hovered: Value?
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                Button { selection = option } label: {
+                    Text(title(option)).font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(selection == option || hovered == option ? SettingsPalette.primaryText : SettingsPalette.secondaryText)
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .background(option == selection ? SettingsPalette.segment : .clear, in: RoundedRectangle(cornerRadius: 4))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(option == selection ? .isSelected : [])
+                .onHover { if $0 { hovered = option } else if hovered == option { hovered = nil } }
+            }
+        }.padding(2).background(SettingsPalette.selection, in: RoundedRectangle(cornerRadius: 6)).fixedSize()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct PreferencesSwitch: ToggleStyle {
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule().fill(configuration.isOn ? SettingsPalette.switchOn : SettingsPalette.switchOff)
+                    .overlay { Capsule().fill(hovered ? SettingsPalette.hover : .clear) }
+                Circle().fill(configuration.isOn ? SettingsPalette.switchThumb : .white).frame(width: 16, height: 16).padding(2)
+            }.frame(width: 34, height: 20).animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isOn)
+            .frame(width: 46, height: 26, alignment: .trailing).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hovered = $0 }
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
+    }
+}
+
+struct PreferencesGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline).foregroundStyle(SettingsPalette.primaryText).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { content }.background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+private struct LanguageMenu {
+    let anchor: Anchor<CGRect>
+    let selection: Binding<AppLanguage>
+    let dismiss: () -> Void
+}
+
+private enum LanguageMenuKey: PreferenceKey {
+    static var defaultValue: LanguageMenu? { nil }
+    static func reduce(value: inout LanguageMenu?, nextValue: () -> LanguageMenu?) { value = nextValue() ?? value }
+}
+
+struct PreferencesLanguagePicker: View {
+    @Binding var selection: AppLanguage
+    @State private var presented = false
+    var body: some View {
+        Button { presented.toggle() } label: {
+            HStack(spacing: 8) {
+                Text(selection.displayName)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(SettingsPalette.secondaryText)
+            }
+        }.buttonStyle(PreferencesButtonStyle()).fixedSize()
+        .accessibilityLabel(L10n.t("settings.language.title")).accessibilityValue(selection.displayName)
+        .anchorPreference(key: LanguageMenuKey.self, value: .bounds) { anchor in
+            presented ? LanguageMenu(anchor: anchor, selection: $selection, dismiss: { presented = false }) : nil
+        }
+    }
+}
+
+private struct LanguageOptions: View {
+    let menu: LanguageMenu
+    @FocusState private var focus: AppLanguage?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(AppLanguage.allCases) { language in
+                let selected = language == menu.selection.wrappedValue
+                Button {
+                    menu.dismiss(); menu.selection.wrappedValue = language
+                } label: {
+                    HStack { Text(language.displayName); Spacer(minLength: 8); Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true) }
+                        .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
+                }.buttonStyle(PreferencesButtonStyle(plain: true)).focused($focus, equals: language)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.padding(4).onAppear { focus = menu.selection.wrappedValue }
+        .onMoveCommand { direction in
+            let options = AppLanguage.allCases
+            guard let index = options.firstIndex(of: focus ?? menu.selection.wrappedValue) else { return }
+            if direction == .down { focus = options[min(index + 1, options.count - 1)] }
+            if direction == .up { focus = options[max(index - 1, 0)] }
+        }
+        .onExitCommand { menu.dismiss() }
+    }
+}
+
+extension View {
+    func languageDropdownLayer() -> some View {
+        overlayPreferenceValue(LanguageMenuKey.self) { menu in
+            if let menu {
+                GeometryReader { proxy in
+                    let rect = proxy[menu.anchor]
+                    let height = CGFloat(AppLanguage.allCases.count) * 28 + 8
+                    let top = rect.maxY + 4 + height <= proxy.size.height ? rect.maxY + 4 : max(0, rect.minY - height - 4)
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { menu.dismiss() }.accessibilityHidden(true)
+                        LanguageOptions(menu: menu).frame(minWidth: rect.width).fixedSize()
+                            .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(SettingsPalette.border, lineWidth: 0.5).allowsHitTesting(false) }
+                            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+                            .padding(.trailing, max(0, proxy.size.width - rect.maxX)).padding(.top, top)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in menu.dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct PreferencesDivider: View {
+    var body: some View { Rectangle().fill(SettingsPalette.border).frame(height: 0.5).padding(.horizontal, 14).accessibilityHidden(true) }
+}

@@ -82,6 +82,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 
 | Key | 含义 |
 | --- | --- |
+| `TextFlashPreferencesTheme` | 设置、片段管理及编辑窗口共用的外观：`automatic`（默认）/ `light` / `dark` |
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
 | `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
@@ -106,8 +107,8 @@ Bundle id 列表在写入前排序；排除列表变更时，界面据通知刷�
 
 | 窗口 | 默认尺寸 | 说明 |
 | --- | --- | --- |
-| 片段管理 | 1040×640（最小 960×560） | 分组侧栏 + 片段列表 + 详情，支持导入导出与搜索 |
-| 设置 | 宽 620，高按屏幕限制，内容可滚动 | 语言、开机启动、触发边界、完成提示音、权限、排除应用、版本 |
+| 片段管理 | 1040×640（最小 960×560） | 固定分组侧栏 + 片段列表 + 正文预览；窗口顶部保留搜索和导入导出操作 |
+| 设置 | 默认 820×560，最小 720×420 | 可搜索、折叠的侧栏与固定分类标题；通用、权限与排除、版本与更新，分组内容独立滚动 |
 | 关于 | 320×300 | 版本、构建号、说明 |
 | 更新 | 420 宽自适应 | 检查/下载/安装/错误状态 |
 | 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写 |

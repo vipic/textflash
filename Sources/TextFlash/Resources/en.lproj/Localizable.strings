@@ -12,6 +12,17 @@
 "window.debug" = "TextFlash — Debug Panel";
 
 "settings.title" = "Settings";
+"settings.page.general" = "General";
+"settings.page.privacy" = "Permissions & Exclusions";
+"settings.group.application" = "Application";
+"settings.group.expansion" = "Text Expansion";
+"settings.appearance" = "Appearance";
+"settings.theme.automatic" = "Auto";
+"settings.theme.light" = "Light";
+"settings.theme.dark" = "Dark";
+"settings.search" = "Search";
+"settings.sidebar.hide" = "Hide Sidebar";
+"settings.sidebar.show" = "Show Sidebar";
 "settings.subtitle" = "Adjust TextFlash language, permissions, and app behavior.";
 "settings.language.title" = "Language";
 "settings.language.subtitle" = "Choose the display language for TextFlash.";

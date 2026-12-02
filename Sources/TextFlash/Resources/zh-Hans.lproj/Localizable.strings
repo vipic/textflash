@@ -12,6 +12,17 @@
 "window.debug" = "TextFlash — 调试面板";
 
 "settings.title" = "设置";
+"settings.page.general" = "通用";
+"settings.page.privacy" = "权限与排除";
+"settings.group.application" = "应用";
+"settings.group.expansion" = "文本展开";
+"settings.appearance" = "外观";
+"settings.theme.automatic" = "自动";
+"settings.theme.light" = "浅色";
+"settings.theme.dark" = "深色";
+"settings.search" = "搜索";
+"settings.sidebar.hide" = "收起侧栏";
+"settings.sidebar.show" = "展开侧栏";
 "settings.subtitle" = "调整 TextFlash 的语言、权限和应用行为。";
 "settings.language.title" = "语言";
 "settings.language.subtitle" = "选择 TextFlash 的显示语言。";

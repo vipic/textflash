@@ -10,34 +10,42 @@ struct SettingsView: View {
     @State private var showExclusions = false
     @State private var exclusionsCount = EventController.shared.excludedBundleIDs.count
 
+    @State private var page = PreferencesPage.general
+    @AppStorage(PreferencesTheme.key) private var theme = PreferencesTheme.automatic
+
     var body: some View {
-        ZStack {
-            SettingsPalette.window
-                .ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 16) {
-                headerBlock
-
-                ScrollView {
-                    VStack(spacing: 10) {
-                        languageSection
-                        launchSection
-                        triggerModeSection
-                        soundSection
-                        permissionSection
-                        exclusionSection
-                        versionSection
+        PreferencesNavigation(page: $page) {
+            VStack(alignment: .leading, spacing: 18) {
+                switch page {
+                case .general:
+                    PreferencesGroup(title: L10n.t("settings.group.application")) {
+                        SettingsSection(icon: "circle.lefthalf.filled", title: L10n.t("settings.appearance")) {
+                            PreferencesSegments(selection: $theme, options: PreferencesTheme.allCases) { L10n.t("settings.theme.\($0.rawValue)") }
+                                .accessibilityLabel(L10n.t("settings.appearance"))
+                        }
+                        PreferencesDivider(); languageSection
+                        PreferencesDivider(); launchSection
                     }
-                    .padding(10)
-                    .glassContainer(cornerRadius: 16)
+                    PreferencesGroup(title: L10n.t("settings.group.expansion")) {
+                        triggerModeSection
+                        PreferencesDivider(); soundSection
+                    }
+                case .privacy:
+                    PreferencesGroup(title: L10n.t("settings.page.privacy")) {
+                        permissionSection
+                        PreferencesDivider(); exclusionSection
+                    }
+                case .version:
+                    versionSection.background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
-            .padding(18)
         }
-        .frame(width: 620, height: min(690, (NSScreen.main?.visibleFrame.height ?? 740) - 60))
-        .preferredColorScheme(.light)
+        .languageDropdownLayer()
+        .buttonStyle(PreferencesButtonStyle())
+        .tint(SettingsPalette.accent)
+        .preferredColorScheme(theme.scheme)
         .sheet(isPresented: $showExclusions) {
-            ExcludedAppsSettingsView()
+            ExcludedAppsSettingsView().preferredColorScheme(theme.scheme)
         }
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -56,55 +64,12 @@ struct SettingsView: View {
         }
     }
 
-    private var headerBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(L10n.t("settings.title"))
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(SettingsPalette.primaryText)
-            Text(L10n.t("settings.subtitle"))
-                .font(.system(size: 12))
-                .foregroundColor(SettingsPalette.secondaryText)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .glassContainer(cornerRadius: 16)
-    }
-
     private var languageSection: some View {
         SettingsSection(
             icon: "globe",
-            title: L10n.t("settings.language.title"),
-            subtitle: L10n.t("settings.language.subtitle")
+            title: L10n.t("settings.language.title")
         ) {
-            Menu {
-                ForEach(AppLanguage.allCases) { language in
-                    Button {
-                        settings.language = language
-                    } label: {
-                        if settings.language == language {
-                            Label(language.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(language.displayName)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(settings.language.displayName)
-                        .font(.system(size: 13, weight: .medium))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(SettingsPalette.mutedText)
-                }
-                .foregroundColor(SettingsPalette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(SettingsPalette.glass)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(SettingsPalette.border))
-            }
-            .buttonStyle(.plain)
-            .frame(minWidth: 150, alignment: .trailing)
+            PreferencesLanguagePicker(selection: $settings.language)
         }
     }
 
@@ -133,8 +98,7 @@ struct SettingsView: View {
     private var launchSection: some View {
         SettingsSection(
             icon: "power",
-            title: L10n.t("settings.launch.title"),
-            subtitle: L10n.t("settings.launch.subtitle")
+            title: L10n.t("settings.launch.toggle")
         ) {
             Toggle(L10n.t("settings.launch.toggle"), isOn: Binding(
                 get: { launchAtLogin },
@@ -148,7 +112,7 @@ struct SettingsView: View {
                     }
                 }
             ))
-            .toggleStyle(.switch)
+            .toggleStyle(PreferencesSwitch())
         }
     }
 
@@ -158,46 +122,18 @@ struct SettingsView: View {
             title: L10n.t("settings.triggerMode.title"),
             subtitle: L10n.t("settings.triggerMode.subtitle")
         ) {
-            Menu {
-                ForEach(TriggerMatchingMode.allCases) { mode in
-                    Button {
-                        settings.triggerMatchingMode = mode
-                    } label: {
-                        if settings.triggerMatchingMode == mode {
-                            Label(mode.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(mode.displayName)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(settings.triggerMatchingMode.displayName)
-                        .font(.system(size: 13, weight: .medium))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(SettingsPalette.mutedText)
-                }
-                .foregroundColor(SettingsPalette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(SettingsPalette.glass)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(SettingsPalette.border))
-            }
-            .buttonStyle(.plain)
-            .frame(minWidth: 150, alignment: .trailing)
+            PreferencesSegments(selection: $settings.triggerMatchingMode, options: TriggerMatchingMode.allCases, title: \.displayName)
+                .accessibilityLabel(L10n.t("settings.triggerMode.title"))
         }
     }
 
     private var soundSection: some View {
         SettingsSection(
             icon: "speaker.wave.2",
-            title: L10n.t("settings.sound.title"),
-            subtitle: L10n.t("settings.sound.subtitle")
+            title: L10n.t("settings.sound.title")
         ) {
             Toggle(L10n.t("settings.sound.toggle"), isOn: $settings.playExpansionSound)
-                .toggleStyle(.switch)
+                .toggleStyle(PreferencesSwitch())
         }
     }
 
@@ -271,8 +207,9 @@ private struct InfoPopoverButton: View {
         } label: {
             Image(systemName: "info.circle")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
         .foregroundColor(.secondary)
+        .accessibilityLabel(title)
         .help(title)
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 8) {
@@ -285,7 +222,6 @@ private struct InfoPopoverButton: View {
             }
             .frame(width: 260, alignment: .leading)
             .padding(14)
-            .preferredColorScheme(.light)
         }
     }
 }
@@ -303,14 +239,12 @@ private struct ExcludedAppsSettingsView: View {
             VStack(spacing: 14) {
                 header
 
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .glassContainer(cornerRadius: 16)
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .padding(16)
         }
         .frame(width: 520, height: 420)
-        .preferredColorScheme(.light)
+        .scrollIndicators(.hidden)
         .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             refresh()
         }
@@ -355,11 +289,10 @@ private struct ExcludedAppsSettingsView: View {
                 Button(L10n.t("common.done")) {
                     dismiss()
                 }
-                .buttonStyle(SheetDoneButtonStyle())
+                .buttonStyle(PreferencesButtonStyle())
             }
         }
-        .padding(14)
-        .glassContainer(cornerRadius: 14)
+        .padding(.vertical, 6)
     }
 
     @ViewBuilder
@@ -376,12 +309,13 @@ private struct ExcludedAppsSettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 8) {
+                LazyVStack(spacing: 0) {
                     ForEach(bundleIDs, id: \.self) { bundleID in
                         appRow(bundleID)
+                        if bundleID != bundleIDs.last { PreferencesDivider() }
                     }
                 }
-                .padding(10)
+                .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
@@ -417,14 +351,12 @@ private struct ExcludedAppsSettingsView: View {
                     .foregroundColor(SettingsPalette.warning)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PreferencesButtonStyle(plain: true))
+            .accessibilityLabel("\(L10n.t("exclusions.remove")) \(appName(for: bundleID))")
             .help(L10n.t("exclusions.remove"))
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(SettingsPalette.field)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SettingsPalette.border))
+        .padding(.vertical, 6)
     }
 
     private func sheetIconButton(
@@ -442,8 +374,9 @@ private struct ExcludedAppsSettingsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(SettingsPalette.border))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
         .disabled(disabled)
+        .accessibilityLabel(help)
         .help(help)
     }
 
@@ -509,18 +442,6 @@ private struct ExcludedAppsSettingsView: View {
     }
 }
 
-private struct SheetDoneButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 8)
-            .background(SettingsPalette.accent.opacity(configuration.isPressed ? 0.82 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-    }
-}
-
 private struct SettingsSection<Accessory: View>: View {
     let icon: String
     let title: String
@@ -531,7 +452,7 @@ private struct SettingsSection<Accessory: View>: View {
     init(
         icon: String,
         title: String,
-        subtitle: String,
+        subtitle: String = "",
         action: (() -> Void)? = nil,
         @ViewBuilder accessory: () -> Accessory
     ) {
@@ -558,55 +479,28 @@ private struct SettingsSection<Accessory: View>: View {
             accessory
         }
             .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .background(SettingsPalette.field)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(SettingsPalette.border))
+            .padding(.vertical, 8)
+            .frame(minHeight: 46)
     }
 
     private var labelContent: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(SettingsPalette.accent)
-                .frame(width: 30, height: 30)
-                .background(SettingsPalette.accent.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(SettingsPalette.secondaryText)
+                .frame(width: 18).accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(SettingsPalette.primaryText)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundColor(SettingsPalette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.system(size: 11)).foregroundColor(SettingsPalette.mutedText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private enum SettingsPalette {
-    static let window = SoftTheme.window
-    static let glass = SoftTheme.glass
-    static let field = SoftTheme.field
-    static let border = SoftTheme.border
-    static let accent = SoftTheme.accent
-    static let warning = SoftTheme.warning
-    static let success = SoftTheme.success
-    static let primaryText = SoftTheme.primaryText
-    static let secondaryText = SoftTheme.secondaryText
-    static let mutedText = SoftTheme.mutedText
-}
-
-private extension View {
-    func glassContainer(cornerRadius: CGFloat) -> some View {
-        self
-            .background(SettingsPalette.glass)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).stroke(SettingsPalette.border))
-            .shadow(color: SoftTheme.shadow, radius: 18, x: 0, y: 10)
     }
 }
 

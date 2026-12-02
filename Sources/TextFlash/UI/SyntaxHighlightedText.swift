@@ -21,8 +21,8 @@ struct SyntaxHighlightedText: View {
             }
             value += AttributedString(String(text[start..<range.lowerBound]))
             var label = AttributedString(title)
-            label.foregroundColor = SoftTheme.accent
-            label.backgroundColor = SoftTheme.accentSoft
+            label.foregroundColor = SettingsPalette.accent
+            label.backgroundColor = SettingsPalette.accentSoft
             value += label
             start = range.upperBound
         }

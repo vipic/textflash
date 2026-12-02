@@ -7,6 +7,8 @@ struct SnippetManagerView: View {
     @ObservedObject var manager: SnippetManager
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @ObservedObject private var settings = AppSettings.shared
+    @AppStorage(PreferencesTheme.key) private var theme = PreferencesTheme.automatic
+    @State private var editingSearch = false
     @FocusState private var searching: Bool
     @State private var feedback: String?
     @State private var groupNameInput: String = ""
@@ -31,36 +33,32 @@ struct SnippetManagerView: View {
 
     var body: some View {
         ZStack {
-            GlassPalette.window
-                .ignoresSafeArea()
+            SettingsPalette.sidebar.ignoresSafeArea()
 
-            VStack(spacing: 14) {
+            VStack(spacing: 8) {
                 topGlassBar
 
                 if !hasAccessibilityPermission {
                     permissionBanner
                 }
 
-                HStack(spacing: 14) {
-                    groupSidebar
-                        .frame(width: 196)
-                        .glassPanel()
-
-                    snippetColumn
-                        .frame(minWidth: 360, idealWidth: 440)
-                        .glassPanel()
-
-                    detailPanel
-                        .frame(minWidth: 340, idealWidth: 410)
-                        .glassPanel()
+                HStack(spacing: 0) {
+                    groupSidebar.frame(width: 196)
+                    HStack(spacing: 0) {
+                        snippetColumn.frame(minWidth: 360, idealWidth: 440)
+                        Rectangle().fill(GlassPalette.border).frame(width: 0.5).accessibilityHidden(true)
+                        detailPanel.frame(minWidth: 340, idealWidth: 410)
+                    }
+                    .frame(maxHeight: .infinity)
+                    .background(GlassPalette.window, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding([.horizontal, .bottom], 8)
             }
-            .padding(.top, 16)
+            .padding(.top, 6)
         }
         .frame(minWidth: 960, idealWidth: 1040, minHeight: 560, idealHeight: 640)
-        .preferredColorScheme(.light)
+        .scrollIndicators(.hidden)
+        .preferredColorScheme(theme.scheme)
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshAccessibilityPermission()
@@ -89,7 +87,7 @@ struct SnippetManagerView: View {
             set: { if !$0 { manager.editMode = .inactive } }
         )) {
             SnippetEditView(manager: manager)
-                .preferredColorScheme(nil)
+                .preferredColorScheme(theme.scheme)
         }
         .alert(L10n.t("snippets.group.new.title"), isPresented: $showNewGroupAlert) {
             TextField(L10n.t("snippets.group.name"), text: $groupNameInput)
@@ -190,14 +188,8 @@ struct SnippetManagerView: View {
 
     private var topGlassBar: some View {
         HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("TextFlash")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(GlassPalette.primaryText)
-                Text(L10n.t("window.snippets"))
-                    .font(.system(size: 12))
-                    .foregroundColor(GlassPalette.secondaryText)
-            }
+            Text(L10n.t("window.snippets")).font(.headline).foregroundStyle(GlassPalette.primaryText)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 16)
 
@@ -226,26 +218,29 @@ struct SnippetManagerView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(GlassPalette.glass)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(GlassPalette.border))
-        .softShadow()
-        .padding(.horizontal, 16)
+        .frame(minHeight: 36)
     }
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+            Button { editingSearch = true; searching = true } label: { Image(systemName: "magnifyingglass") }
                 .buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel(L10n.t("snippets.search.placeholder"))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(GlassPalette.mutedText)
 
-            TextField(L10n.t("snippets.search.placeholder"), text: $manager.searchQuery)
-                .focused($searching)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundColor(GlassPalette.primaryText)
+            if editingSearch {
+                TextField(L10n.t("snippets.search.placeholder"), text: $manager.searchQuery)
+                    .focused($searching).textFieldStyle(.plain)
+                    .onAppear { searching = true }
+                    .onChange(of: searching) { if !$0 { editingSearch = false } }
+                    .onExitCommand { editingSearch = false }
+            } else {
+                Button { editingSearch = true } label: {
+                    Text(manager.searchQuery.isEmpty ? L10n.t("snippets.search.placeholder") : manager.searchQuery)
+                        .lineLimit(1).foregroundStyle(manager.searchQuery.isEmpty ? GlassPalette.mutedText : GlassPalette.primaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
 
             if !manager.searchQuery.isEmpty {
                 Button {
@@ -259,13 +254,8 @@ struct SnippetManagerView: View {
             }
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .background(GlassPalette.field)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(GlassPalette.border)
-        )
+        .frame(height: 28)
+        .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func toolbarIcon(
@@ -277,17 +267,12 @@ struct SnippetManagerView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(prominent ? .white : GlassPalette.secondaryText)
-                .frame(width: 32, height: 32)
-                .background(prominent ? GlassPalette.accent : GlassPalette.field)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(prominent ? GlassPalette.accent.opacity(0.65) : GlassPalette.border)
-                )
+                .foregroundColor(prominent ? SettingsPalette.onAccent : GlassPalette.secondaryText)
+                .frame(width: 28, height: 28)
+                .background(prominent ? GlassPalette.accent : GlassPalette.field, in: RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
-        .help(help)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
+        .accessibilityLabel(help).help(help)
     }
 
     private var permissionBanner: some View {
@@ -389,7 +374,8 @@ struct SnippetManagerView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func groupRow(_ group: SnippetGroup) -> some View {
@@ -417,7 +403,8 @@ struct SnippetManagerView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -486,8 +473,7 @@ struct SnippetManagerView: View {
                                     return true
                                 }
                             if index != items.indices.last {
-                                Divider()
-                                    .overlay(GlassPalette.border)
+                                Rectangle().fill(GlassPalette.border).frame(height: 0.5).accessibilityHidden(true)
                                     .padding(.leading, 12)
                                     .padding(.trailing, 12)
                                     .opacity(selected || nextSelected ? 0 : 1)
@@ -497,7 +483,6 @@ struct SnippetManagerView: View {
                 }
                 .background(GlassPalette.field)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(GlassPalette.border))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
@@ -550,7 +535,8 @@ struct SnippetManagerView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PreferencesButtonStyle(plain: true))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -608,13 +594,9 @@ struct SnippetManagerView: View {
                     Label(L10n.t("common.edit"), systemImage: "pencil")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(GlassPalette.primaryText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(GlassPalette.field)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(GlassPalette.border))
+
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PreferencesButtonStyle())
                 .keyboardShortcut("e")
                 .help(L10n.t("snippets.detail.editHelp"))
             }
@@ -774,32 +756,7 @@ struct SnippetManagerView: View {
 
 // MARK: - Soft Glass Components
 
-private enum GlassPalette {
-    static let window = SoftTheme.window
-    static let glass = SoftTheme.glass
-    static let field = SoftTheme.field
-    static let border = SoftTheme.border
-    static let accent = SoftTheme.accent
-    static let accentSoft = SoftTheme.accentSoft
-    static let warning = SoftTheme.warning
-    static let primaryText = SoftTheme.primaryText
-    static let secondaryText = SoftTheme.secondaryText
-    static let mutedText = SoftTheme.mutedText
-}
-
-private extension View {
-    func glassPanel() -> some View {
-        self
-            .background(GlassPalette.glass)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(GlassPalette.border))
-            .softShadow()
-    }
-
-    func softShadow() -> some View {
-        shadow(color: SoftTheme.shadow, radius: 18, x: 0, y: 10)
-    }
-}
+private typealias GlassPalette = SettingsPalette
 
 private struct CountPill: View {
     let value: Int

@@ -93,7 +93,7 @@ struct SnippetEditView: View {
             .padding(.vertical, 16)
         }
         .frame(minWidth: 620, idealWidth: 660, minHeight: 560, idealHeight: 620)
-        .preferredColorScheme(.light)
+        .scrollIndicators(.hidden)
         .onAppear(perform: populateFields)
         .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(get: { manager.operationErrorMessage != nil }, set: { if !$0 { manager.operationErrorMessage = nil } })) {
             Button(L10n.t("common.confirm"), role: .cancel) { manager.operationErrorMessage = nil }
@@ -104,7 +104,7 @@ struct SnippetEditView: View {
         HStack(spacing: 12) {
             Image(systemName: isNew ? "plus" : "pencil")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(SettingsPalette.onAccent)
                 .frame(width: 30, height: 30)
                 .background(EditPalette.accent)
                 .clipShape(RoundedRectangle(cornerRadius: 9))
@@ -132,16 +132,12 @@ struct SnippetEditView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(EditPalette.border))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PreferencesButtonStyle(plain: true))
+            .accessibilityLabel(L10n.t("common.cancel"))
             .keyboardShortcut(.escape, modifiers: [])
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(EditPalette.glass)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(EditPalette.border))
-        .softEditShadow()
-        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     private var editFooter: some View {
@@ -151,13 +147,13 @@ struct SnippetEditView: View {
             Button(L10n.t("common.cancel")) {
                 closeEditor()
             }
-            .buttonStyle(SecondaryEditButtonStyle())
+            .buttonStyle(PreferencesButtonStyle())
             .keyboardShortcut(.cancelAction)
 
             Button(L10n.t("common.save")) {
                 save()
             }
-            .buttonStyle(PrimaryEditButtonStyle())
+            .buttonStyle(PreferencesButtonStyle(prominent: true))
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!AbbreviationRule.accepts(trimmedAbbreviation) || selectedGroupID == nil
                       || trimmedExpandedText.isEmpty
@@ -173,10 +169,7 @@ struct SnippetEditView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(EditPalette.glass)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(EditPalette.border))
-        .softEditShadow()
+        .background(EditPalette.field, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -258,14 +251,12 @@ struct SnippetEditView: View {
     private var variableBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             fieldLabel(L10n.t("edit.variables"))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    VariableButton(L10n.t("edit.variable.cursor"), raw: "{cursor}", into: $expandedText)
-                    VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:yyyy-MM-dd}", into: $expandedText)
-                    VariableButton(L10n.t("edit.variable.clipboard"), raw: "{clipboard}", into: $expandedText)
-                    VariableButton(L10n.t("edit.variable.enter"), raw: "{enter}", into: $expandedText)
-                    VariableButton(L10n.t("edit.variable.tab"), raw: "{tab}", into: $expandedText)
-                }
+            VariableButtonLayout {
+                VariableButton(L10n.t("edit.variable.cursor"), raw: "{cursor}", into: $expandedText)
+                VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:yyyy-MM-dd}", into: $expandedText)
+                VariableButton(L10n.t("edit.variable.clipboard"), raw: "{clipboard}", into: $expandedText)
+                VariableButton(L10n.t("edit.variable.enter"), raw: "{enter}", into: $expandedText)
+                VariableButton(L10n.t("edit.variable.tab"), raw: "{tab}", into: $expandedText)
             }
         }
     }
@@ -390,6 +381,40 @@ struct SnippetEditView: View {
 
 // MARK: - 变量插入按钮
 
+private struct VariableButtonLayout: Layout {
+    private let spacing: CGFloat = 6
+
+    private func arrange(width: CGFloat?, subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, usedWidth: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if let width, x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            usedWidth = max(usedWidth, x + size.width)
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        let layoutWidth = width.flatMap { $0.isFinite ? $0 : nil } ?? usedWidth
+        return (frames, CGSize(width: layoutWidth, height: y + rowHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, arrange(width: bounds.width, subviews: subviews).frames) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
 private struct VariableButton: View {
     let label: String
     let raw: String
@@ -427,49 +452,7 @@ private struct VariableButton: View {
 
 // MARK: - 编辑面板视觉组件
 
-private enum EditPalette {
-    static let window = SoftTheme.window
-    static let glass = SoftTheme.glass
-    static let field = SoftTheme.field
-    static let border = SoftTheme.border
-    static let accent = SoftTheme.accent
-    static let warning = SoftTheme.warning
-    static let primaryText = SoftTheme.primaryText
-    static let secondaryText = SoftTheme.secondaryText
-    static let mutedText = SoftTheme.mutedText
-}
-
-private extension View {
-    func softEditShadow() -> some View {
-        shadow(color: SoftTheme.shadow, radius: 18, x: 0, y: 10)
-    }
-}
-
-private struct PrimaryEditButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(EditPalette.accent.opacity(configuration.isPressed ? 0.82 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .opacity(configuration.isPressed ? 0.88 : 1)
-    }
-}
-
-private struct SecondaryEditButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundColor(EditPalette.secondaryText)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(EditPalette.field.opacity(configuration.isPressed ? 0.70 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(EditPalette.border))
-    }
-}
+private typealias EditPalette = SettingsPalette
 
 // MARK: - 禁用智能引号的文本编辑器
 
@@ -493,6 +476,8 @@ struct PlainTextEditor: NSViewRepresentable {
         textView.textContainer?.lineFragmentPadding = 0
         textView.delegate = context.coordinator
         textView.allowsUndo = true
+        textView.textColor = .textColor
+        textView.insertionPointColor = .textColor
         textView.drawsBackground = false
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
