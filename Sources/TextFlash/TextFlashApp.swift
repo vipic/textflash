@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { openSnippetWindow() }
+        openSnippetWindow()
         return false
     }
 
@@ -143,30 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func presentWindow(_ window: NSWindow, requiresRegularPolicy: Bool = true) {
-        if requiresRegularPolicy, NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
+    // 请求窗口焦点与是否参与应用切换分开；辅助窗口不改变应用身份。
+    private func presentWindow(_ window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-    }
-
-    private func restoreAccessoryModeIfNoManagedWindows() {
-        var managedWindows: [NSWindow?] = [
-            snippetWindow,
-            aboutWindow,
-            updateWindow
-        ]
-#if DEBUG
-        managedWindows.append(debugWindow)
-#endif
-        let hasOpenWindow = managedWindows.contains { window in
-            guard let window else { return false }
-            return window.isVisible || window.isMiniaturized
-        }
-        if !hasOpenWindow, NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
-        }
     }
 
     // MARK: - 片段窗口
@@ -207,15 +188,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.snippetWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window, self.snippetWindow === window else { return }
+                self.snippetWindow = nil
+                // 等 AppKit 完成关窗与焦点交接；期间若重新打开主窗口，不覆盖其策略。
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.snippetWindow == nil, NSApp.activationPolicy() == .regular else { return }
+                    if NSApp.isActive && NSApp.keyWindow == nil { NSApp.deactivate() }
+                    NSApp.setActivationPolicy(.accessory)
+                }
             }
         }
 
-        presentWindow(window)
         snippetWindow = window
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        presentWindow(window)
         UserDefaults.standard.set(true, forKey: AppSettingsKeys.hasPresentedSnippetWindow)
     }
 
@@ -234,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettingsWindow() {
         if let existing = settingsWindow {
-            presentWindow(existing, requiresRegularPolicy: false)
+            presentWindow(existing)
             return
         }
 
@@ -270,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        presentWindow(window, requiresRegularPolicy: false)
+        presentWindow(window)
         settingsWindow = window
     }
 
@@ -303,7 +291,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.aboutWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
             }
         }
 
@@ -361,7 +348,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updateWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
             }
         }
 
@@ -409,7 +395,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updateWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
             }
         }
 
@@ -561,7 +546,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.debugWindow = nil
-                self?.restoreAccessoryModeIfNoManagedWindows()
             }
         }
 

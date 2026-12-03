@@ -5,7 +5,7 @@
 ## 运行时形态
 
 - SwiftPM executable（`swift-tools-version: 6.0`，`swiftLanguageModes: [.v5]`），macOS 13+，零第三方依赖。
-- 菜单栏应用：`LSUIElement=true`，启动时 `NSApp.setActivationPolicy(.accessory)`；设置窗口只请求焦点，不改变激活策略；其他托管窗口临时使用 `.regular`，最后一个此类窗口关闭后切回 `.accessory`（`AppDelegate.restoreAccessoryModeIfNoManagedWindows`）。
+- 菜单栏应用：`LSUIElement=true`，启动时 `NSApp.setActivationPolicy(.accessory)`；只有片段管理窗口的生命周期决定 Dock 与 ⌘Tab 身份：创建时切为 `.regular`，失焦、编辑片段和最小化不改变策略；关闭后下一轮主队列确认未重开，再回到 `.accessory`。`presentWindow` 只管理窗口焦点，设置、关于及更新窗口不参与策略切换。
 - 单例：`EventController.shared`（键盘监听与注入）、`AppSettings.shared`（设置读写）、`DatabaseManager.shared`（SQLite）、`MenuBarManager.shared`（状态栏）、`UpdateChecker.shared`（更新）。
 
 ### 启动顺序

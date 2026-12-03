@@ -242,7 +242,6 @@ struct SnippetManagerView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .overlay { SearchTextCursor().accessibilityHidden(true) }
             }
 
             if !manager.searchQuery.isEmpty {
@@ -259,6 +258,7 @@ struct SnippetManagerView: View {
         .padding(.horizontal, 11)
         .frame(height: 28)
         .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
+        .overlay { SearchTextCursor().accessibilityHidden(true) }
         .background {
             if editingSearch {
                 SearchClickBoundary {
@@ -802,9 +802,22 @@ private struct SearchClickBoundary: NSViewRepresentable {
     static func dismantleNSView(_ view: BoundaryView, coordinator: ()) { view.stopMonitoring() }
 }
 
-// 未进入编辑时也使用原生文本指针；只登记光标区域，不接管点击或焦点。
+// 整条搜索栏共享指针，包括内边距和两端按钮；不拦截输入、清空或选取文本。
 private struct SearchTextCursor: NSViewRepresentable {
     final class CursorView: NSView {
+        private var hoverArea: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverArea { removeTrackingArea(hoverArea) }
+            let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved], owner: self, userInfo: nil)
+            addTrackingArea(area)
+            hoverArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) { NSCursor.iBeam.set() }
+        override func mouseMoved(with event: NSEvent) { NSCursor.iBeam.set() }
+
         override func resetCursorRects() {
             super.resetCursorRects()
             addCursorRect(visibleRect, cursor: .iBeam)
