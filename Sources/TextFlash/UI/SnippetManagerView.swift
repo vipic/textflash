@@ -238,8 +238,11 @@ struct SnippetManagerView: View {
                 Button { editingSearch = true } label: {
                     Text(manager.searchQuery.isEmpty ? L10n.t("snippets.search.placeholder") : manager.searchQuery)
                         .lineLimit(1).foregroundStyle(manager.searchQuery.isEmpty ? GlassPalette.mutedText : GlassPalette.primaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .overlay { SearchTextCursor().accessibilityHidden(true) }
             }
 
             if !manager.searchQuery.isEmpty {
@@ -256,6 +259,14 @@ struct SnippetManagerView: View {
         .padding(.horizontal, 11)
         .frame(height: 28)
         .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
+        .background {
+            if editingSearch {
+                SearchClickBoundary {
+                    searching = false
+                    editingSearch = false
+                }
+            }
+        }
     }
 
     private func toolbarIcon(
@@ -755,6 +766,56 @@ struct SnippetManagerView: View {
 }
 
 // MARK: - Soft Glass Components
+
+// macOS 的按钮和空白区域不一定接管 first responder。观察点击位置而不拦截事件，
+// 让原来的选择、双击、右键菜单和拖拽仍收到同一次鼠标操作。
+private struct SearchClickBoundary: NSViewRepresentable {
+    let onOutsideClick: () -> Void
+
+    final class BoundaryView: NSView {
+        var onOutsideClick: (() -> Void)?
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window else { return event }
+                if !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) {
+                    self.onOutsideClick?()
+                }
+                return event
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+
+    func makeNSView(context: Context) -> BoundaryView { BoundaryView() }
+    func updateNSView(_ view: BoundaryView, context: Context) { view.onOutsideClick = onOutsideClick }
+    static func dismantleNSView(_ view: BoundaryView, coordinator: ()) { view.stopMonitoring() }
+}
+
+// 未进入编辑时也使用原生文本指针；只登记光标区域，不接管点击或焦点。
+private struct SearchTextCursor: NSViewRepresentable {
+    final class CursorView: NSView {
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(visibleRect, cursor: .iBeam)
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> CursorView { CursorView() }
+    func updateNSView(_ view: CursorView, context: Context) {}
+}
 
 private typealias GlassPalette = SettingsPalette
 
