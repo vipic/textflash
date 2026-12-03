@@ -30,6 +30,8 @@ struct SnippetManagerView: View {
         var id: UUID { snippet.id }
     }
 
+    private let sidebarWidth: CGFloat = 196
+
     var body: some View {
         ZStack {
             SettingsPalette.sidebar.ignoresSafeArea()
@@ -42,7 +44,7 @@ struct SnippetManagerView: View {
                 }
 
                 HStack(spacing: 0) {
-                    groupSidebar.frame(width: 196)
+                    groupSidebar.frame(width: sidebarWidth)
                     HStack(spacing: 0) {
                         snippetColumn.frame(minWidth: 360, idealWidth: 440)
                         Rectangle().fill(GlassPalette.border).frame(width: 0.5).accessibilityHidden(true)
@@ -184,19 +186,20 @@ struct SnippetManagerView: View {
     // MARK: - Top Bar
 
     private var topGlassBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 8) {
             Text(L10n.t("window.snippets")).font(.headline).foregroundStyle(GlassPalette.primaryText)
                 .accessibilityAddTraits(.isHeader)
+                .frame(width: sidebarWidth, alignment: .leading)
 
-            Spacer(minLength: 16)
+            searchField
+                .frame(minWidth: 280, idealWidth: 420, maxWidth: 520)
+
+            Spacer(minLength: 8)
 
             if let feedback {
                 Text(feedback).font(.caption).foregroundColor(GlassPalette.secondaryText)
                     .task(id: feedback) { do { try await Task.sleep(nanoseconds: 3_000_000_000); self.feedback = nil } catch {} }
             }
-            searchField
-                .frame(minWidth: 280, idealWidth: 420, maxWidth: 520)
-
             HStack(spacing: 6) {
                 toolbarIcon("folder", help: L10n.t("backup.open")) {
                     do { try SnippetBackupArchiver.openDirectory() } catch { importExportError = error.localizedDescription }
