@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: AppDelegate?
 
     private var snippetWindow: NSWindow?
+    private var waitingForMenuHandoff = false
     private var settingsWindow: NSWindow?
 #if DEBUG
     private var debugWindow: NSWindow?
@@ -24,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         setupApplicationMenu()
         installEditKeyMonitor()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontmostApplicationChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         MenuBarManager.shared.setup()
         loadSnippetsIntoController()
@@ -65,7 +68,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        frontmostApplicationChanged()
+    }
+
+    @objc private func frontmostApplicationChanged() {
+        guard waitingForMenuHandoff else { return }
+        DispatchQueue.main.async { [weak self] in self?.finishMenuHandoffIfReady() }
+    }
+
+    private var hasVisibleAuxiliaryWindow: Bool {
+        var windows = [settingsWindow, aboutWindow, updateWindow]
+        #if DEBUG
+        windows.append(debugWindow)
+        #endif
+        return windows.contains { $0?.isVisible == true }
+    }
+
+    private func finishMenuHandoffIfReady() {
+        guard waitingForMenuHandoff, snippetWindow == nil, !NSApp.isActive,
+              let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        waitingForMenuHandoff = false
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let editKeyMonitor {
             NSEvent.removeMonitor(editKeyMonitor)
             self.editKeyMonitor = nil
@@ -145,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // 请求窗口焦点与是否参与应用切换分开；辅助窗口不改变应用身份。
     private func presentWindow(_ window: NSWindow) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -156,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 打开管理面板只做静默启动，不主动弹系统权限提示。
         EventController.shared.start()
 
+        waitingForMenuHandoff = false
         if let existing = snippetWindow {
             presentWindow(existing)
             return
@@ -195,8 +226,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // 等 AppKit 完成关窗与焦点交接；期间若重新打开主窗口，不覆盖其策略。
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.snippetWindow == nil, NSApp.activationPolicy() == .regular else { return }
-                    if NSApp.isActive && NSApp.keyWindow == nil { NSApp.deactivate() }
-                    NSApp.setActivationPolicy(.accessory)
+                    // 辅助窗口仍在使用时不能隐藏整个应用。
+                    if self.hasVisibleAuxiliaryWindow {
+                        NSApp.setActivationPolicy(.accessory)
+                        return
+                    }
+                    self.waitingForMenuHandoff = true
+                    // 先由系统选择下一个前台应用；不能在 hide 返回时假设菜单栏已经交接。
+                    if NSApp.isActive { NSApp.hide(nil) }
+                    self.finishMenuHandoffIfReady()
                 }
             }
         }
