@@ -71,7 +71,7 @@
 "snippets.group.new.title" = "新建分组";
 "snippets.group.rename.title" = "重命名分组";
 "snippets.group.name" = "分组名称";
-"snippets.group.new.message" = "输入新分组的名称";
+"snippets.group.new.create" = "创建";
 "snippets.group.rename.message" = "输入新的分组名称";
 "snippets.group.delete.title" = "删除分组？";
 "snippets.group.delete.message" = "分组内的所有片段都会被删除，此操作无法撤销。";

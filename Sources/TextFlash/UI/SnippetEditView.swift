@@ -7,6 +7,7 @@ struct SnippetEditView: View {
 
     @State private var abbreviation: String = ""
     @State private var expandedText: String = ""
+    @State private var editorActions = TextEditorActions()
     @State private var description: String = ""
     @State private var selectedGroupID: UUID?
 
@@ -94,6 +95,7 @@ struct SnippetEditView: View {
         }
         .frame(minWidth: 620, idealWidth: 660, minHeight: 560, idealHeight: 620)
         .scrollIndicators(.hidden)
+        .preferencesDropdownLayer(for: SnippetGroup.self, fitsOptionTitles: true)
         .onAppear(perform: populateFields)
         .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(get: { manager.operationErrorMessage != nil }, set: { if !$0 { manager.operationErrorMessage = nil } })) {
             Button(L10n.t("common.confirm"), role: .cancel) { manager.operationErrorMessage = nil }
@@ -185,41 +187,10 @@ struct SnippetEditView: View {
         HStack(spacing: 10) {
             fieldLabel(L10n.t("edit.group"))
 
-            Menu {
-                ForEach(manager.groups) { group in
-                    Button {
-                        selectedGroupID = group.id
-                    } label: {
-                        if selectedGroupID == group.id {
-                            Label(group.name, systemImage: "checkmark")
-                        } else {
-                            Text(group.name)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(selectedGroupName)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(EditPalette.mutedText)
-                }
-                .foregroundColor(EditPalette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(EditPalette.glass)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(EditPalette.border))
-            }
-            .buttonStyle(.plain)
+            PreferencesDropdown(label: L10n.t("edit.group"), options: manager.groups,
+                                selected: selectedGroupID, title: \.name) { selectedGroupID = $0.id }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-    }
-
-    private var selectedGroupName: String {
-        manager.groups.first { $0.id == selectedGroupID }?.name ?? L10n.t("edit.group")
     }
 
     // MARK: - 缩写输入
@@ -252,11 +223,11 @@ struct SnippetEditView: View {
         VStack(alignment: .leading, spacing: 6) {
             fieldLabel(L10n.t("edit.variables"))
             VariableButtonLayout {
-                VariableButton(L10n.t("edit.variable.cursor"), raw: "{cursor}", into: $expandedText)
-                VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:yyyy-MM-dd}", into: $expandedText)
-                VariableButton(L10n.t("edit.variable.clipboard"), raw: "{clipboard}", into: $expandedText)
-                VariableButton(L10n.t("edit.variable.enter"), raw: "{enter}", into: $expandedText)
-                VariableButton(L10n.t("edit.variable.tab"), raw: "{tab}", into: $expandedText)
+                VariableButton(L10n.t("edit.variable.cursor"), raw: "{cursor}", append: editorActions.append)
+                VariableButton(L10n.t("edit.variable.date"), raw: "{datetime:yyyy-MM-dd}", append: editorActions.append)
+                VariableButton(L10n.t("edit.variable.clipboard"), raw: "{clipboard}", append: editorActions.append)
+                VariableButton(L10n.t("edit.variable.enter"), raw: "{enter}", append: editorActions.append)
+                VariableButton(L10n.t("edit.variable.tab"), raw: "{tab}", append: editorActions.append)
             }
         }
     }
@@ -273,7 +244,7 @@ struct SnippetEditView: View {
                     .foregroundColor(EditPalette.mutedText)
                     .monospacedDigit()
             }
-            PlainTextEditor(text: $expandedText)
+            PlainTextEditor(text: $expandedText, actions: editorActions)
                 .frame(maxWidth: .infinity)
                 .background(EditPalette.field)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -418,17 +389,17 @@ private struct VariableButtonLayout: Layout {
 private struct VariableButton: View {
     let label: String
     let raw: String
-    @Binding var text: String
+    let append: (String) -> Void
 
-    init(_ label: String, raw: String, into text: Binding<String>) {
+    init(_ label: String, raw: String, append: @escaping (String) -> Void) {
         self.label = label
         self.raw = raw
-        self._text = text
+        self.append = append
     }
 
     var body: some View {
         Button {
-            text.append(raw)
+            append(raw)
         } label: {
             HStack(spacing: 5) {
                 Text(label)
@@ -456,10 +427,25 @@ private typealias EditPalette = SettingsPalette
 
 // MARK: - 禁用智能引号的文本编辑器
 
+@MainActor
+final class TextEditorActions {
+    weak var view: NSTextView?
+
+    func append(_ variable: String) {
+        guard let view else { return }
+        view.window?.makeFirstResponder(view)
+        let end = NSRange(location: view.string.utf16.count, length: 0)
+        view.setSelectedRange(end)
+        view.insertText(variable, replacementRange: end)
+        view.scrollRangeToVisible(view.selectedRange())
+    }
+}
+
 /// 封装 NSTextView，禁用自动引号/破折号替换。
 /// 在展开文本编辑区域使用，确保 `'` / `"` 保持原样不被转为弯引号。
 struct PlainTextEditor: NSViewRepresentable {
     @Binding var text: String
+    var actions: TextEditorActions? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -474,6 +460,7 @@ struct PlainTextEditor: NSViewRepresentable {
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         textView.textContainerInset = NSSize(width: 10, height: 10)
         textView.textContainer?.lineFragmentPadding = 0
+        actions?.view = textView
         textView.delegate = context.coordinator
         textView.allowsUndo = true
         textView.textColor = .textColor
@@ -501,7 +488,7 @@ struct PlainTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
         context.coordinator.text = $text
-        // 只同步外部写入（变量按钮等）。粘贴时 textView 已先变、binding 尚未跟上，
+        // 只同步外部写入（如载入已有片段）。粘贴时 textView 已先变、binding 尚未跟上，
         // 若直接 textView.string = text 会把刚粘贴的内容冲掉。
         if text != context.coordinator.lastBoundText {
             let selectedRanges = textView.selectedRanges

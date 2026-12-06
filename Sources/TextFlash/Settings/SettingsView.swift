@@ -40,7 +40,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .languageDropdownLayer()
+        .preferencesDropdownLayer(for: AppLanguage.self)
         .buttonStyle(PreferencesButtonStyle())
         .tint(SettingsPalette.accent)
         .onChange(of: theme) { $0.apply() }
@@ -69,7 +69,8 @@ struct SettingsView: View {
             icon: "globe",
             title: L10n.t("settings.language.title")
         ) {
-            PreferencesLanguagePicker(selection: $settings.language)
+            PreferencesDropdown(label: L10n.t("settings.language.title"), options: AppLanguage.allCases,
+                                selected: settings.language.id, title: \.displayName) { settings.language = $0 }
         }
     }
 

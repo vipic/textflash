@@ -165,71 +165,107 @@ struct PreferencesGroup<Content: View>: View {
     }
 }
 
-private struct LanguageMenu {
+private struct DropdownMenu<Option: Identifiable> {
     let anchor: Anchor<CGRect>
-    let selection: Binding<AppLanguage>
+    let options: [Option]
+    let selected: Option.ID?
+    let title: (Option) -> String
+    let choose: (Option) -> Void
     let dismiss: () -> Void
 }
 
-private enum LanguageMenuKey: PreferenceKey {
-    static var defaultValue: LanguageMenu? { nil }
-    static func reduce(value: inout LanguageMenu?, nextValue: () -> LanguageMenu?) { value = nextValue() ?? value }
+private extension DropdownMenu {
+    func contentWidth(limit: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let longestTitle = options.reduce(CGFloat.zero) { width, option in
+            max(width, (title(option) as NSString).size(withAttributes: [.font: font]).width)
+        }
+        // 两侧留白、文字与勾选标记之间的间距，以及标记本身。
+        return min(max(0, limit), ceil(longestTitle) + 2 * (4 + 8) + 8 + 16)
+    }
 }
 
-struct PreferencesLanguagePicker: View {
-    @Binding var selection: AppLanguage
+private enum DropdownMenuKey<Option: Identifiable>: PreferenceKey {
+    static var defaultValue: DropdownMenu<Option>? { nil }
+    static func reduce(value: inout DropdownMenu<Option>?, nextValue: () -> DropdownMenu<Option>?) { value = nextValue() ?? value }
+}
+
+struct PreferencesDropdown<Option: Identifiable>: View {
+    let label: String
+    let options: [Option]
+    let selected: Option.ID?
+    let title: (Option) -> String
+    let choose: (Option) -> Void
+    private var displayName: String { options.first { $0.id == selected }.map(title) ?? label }
     @State private var presented = false
     var body: some View {
         Button { presented.toggle() } label: {
             HStack(spacing: 8) {
-                Text(selection.displayName)
+                Text(displayName).lineLimit(1).truncationMode(.tail)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(SettingsPalette.secondaryText)
             }
-        }.buttonStyle(PreferencesButtonStyle()).fixedSize()
-        .accessibilityLabel(L10n.t("settings.language.title")).accessibilityValue(selection.displayName)
-        .anchorPreference(key: LanguageMenuKey.self, value: .bounds) { anchor in
-            presented ? LanguageMenu(anchor: anchor, selection: $selection, dismiss: { presented = false }) : nil
+        }.buttonStyle(PreferencesButtonStyle()).disabled(options.isEmpty)
+        .accessibilityLabel(label).accessibilityValue(displayName)
+        .anchorPreference(key: DropdownMenuKey<Option>.self, value: .bounds) { anchor in
+            presented ? DropdownMenu(anchor: anchor, options: options, selected: selected, title: title, choose: choose, dismiss: { presented = false }) : nil
         }
     }
 }
 
-private struct LanguageOptions: View {
-    let menu: LanguageMenu
-    @FocusState private var focus: AppLanguage?
-    var body: some View {
+private struct DropdownOptions<Option: Identifiable>: View {
+    let menu: DropdownMenu<Option>
+    @FocusState private var focus: Option.ID?
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(AppLanguage.allCases) { language in
-                let selected = language == menu.selection.wrappedValue
+            ForEach(menu.options) { option in
+                let selected = option.id == menu.selected
                 Button {
-                    menu.dismiss(); menu.selection.wrappedValue = language
+                    menu.dismiss(); menu.choose(option)
                 } label: {
-                    HStack { Text(language.displayName); Spacer(minLength: 8); Image(systemName: "checkmark").opacity(selected ? 1 : 0).accessibilityHidden(true) }
+                    HStack(spacing: 0) { Text(menu.title(option)).lineLimit(1); Spacer(minLength: 8); Image(systemName: "checkmark").frame(width: 16).opacity(selected ? 1 : 0).accessibilityHidden(true) }
                         .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
-                }.buttonStyle(PreferencesButtonStyle(plain: true)).focused($focus, equals: language)
+                }.buttonStyle(PreferencesButtonStyle(plain: true)).focused($focus, equals: option.id)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(4).onAppear { focus = menu.selection.wrappedValue }
+        }.padding(4)
+    }
+
+    let scrolls: Bool
+    var body: some View {
+        Group {
+            if scrolls {
+                ScrollViewReader { reader in
+                    ScrollView { rows }
+                        .onChange(of: focus) { if let id = $0 { reader.scrollTo(id) } }
+                }
+            } else { rows }
+        }
+        .onAppear { focus = menu.selected ?? menu.options.first?.id }
         .onMoveCommand { direction in
-            let options = AppLanguage.allCases
-            guard let index = options.firstIndex(of: focus ?? menu.selection.wrappedValue) else { return }
-            if direction == .down { focus = options[min(index + 1, options.count - 1)] }
-            if direction == .up { focus = options[max(index - 1, 0)] }
+            let options = menu.options
+            guard let index = options.firstIndex(where: { $0.id == focus }) else { return }
+            if direction == .down { focus = options[min(index + 1, options.count - 1)].id }
+            if direction == .up { focus = options[max(index - 1, 0)].id }
         }
         .onExitCommand { menu.dismiss() }
     }
 }
 
 extension View {
-    func languageDropdownLayer() -> some View {
-        overlayPreferenceValue(LanguageMenuKey.self) { menu in
+    func preferencesDropdownLayer<Option: Identifiable>(for _: Option.Type, fitsOptionTitles: Bool = false) -> some View {
+        overlayPreferenceValue(DropdownMenuKey<Option>.self) { menu in
             if let menu {
                 GeometryReader { proxy in
                     let rect = proxy[menu.anchor]
-                    let height = CGFloat(AppLanguage.allCases.count) * 28 + 8
+                    let width = fitsOptionTitles ? menu.contentWidth(limit: rect.maxX) : max(144, rect.width)
+                    let contentHeight = CGFloat(menu.options.count) * 28 + 8
+                    let available = max(rect.minY, proxy.size.height - rect.maxY) - 4
+                    let height = min(contentHeight, 288, max(0, available))
                     let top = rect.maxY + 4 + height <= proxy.size.height ? rect.maxY + 4 : max(0, rect.minY - height - 4)
                     ZStack(alignment: .topTrailing) {
                         Color.clear.contentShape(Rectangle()).onTapGesture { menu.dismiss() }.accessibilityHidden(true)
-                        LanguageOptions(menu: menu).frame(minWidth: rect.width).fixedSize()
+                        DropdownOptions(menu: menu, scrolls: height < contentHeight)
+                            .frame(width: width, height: height)
                             .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
                             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(SettingsPalette.border, lineWidth: 0.5).allowsHitTesting(false) }
                             .shadow(color: .black.opacity(0.14), radius: 6, y: 3)

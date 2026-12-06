@@ -11,7 +11,7 @@ struct SnippetManagerView: View {
     @FocusState private var searching: Bool
     @State private var feedback: String?
     @State private var groupNameInput: String = ""
-    @State private var showNewGroupAlert = false
+    @State private var showNewGroupSheet = false
     @State private var showRenameGroupAlert = false
     @State private var renameTarget: SnippetGroup?
     @State private var pendingGroupDeletion: SnippetGroup?
@@ -88,16 +88,8 @@ struct SnippetManagerView: View {
         )) {
             SnippetEditView(manager: manager)
         }
-        .alert(L10n.t("snippets.group.new.title"), isPresented: $showNewGroupAlert) {
-            TextField(L10n.t("snippets.group.name"), text: $groupNameInput)
-            Button(L10n.t("common.cancel"), role: .cancel) { groupNameInput = "" }
-            Button(L10n.t("common.confirm")) {
-                let name = groupNameInput.trimmingCharacters(in: .whitespaces)
-                if !name.isEmpty { manager.addGroup(name: name) }
-                groupNameInput = ""
-            }
-        } message: {
-            Text(L10n.t("snippets.group.new.message"))
+        .sheet(isPresented: $showNewGroupSheet) {
+            NewGroupSheet(onCreate: manager.addGroup(name:))
         }
         .alert(L10n.t("snippets.group.rename.title"), isPresented: $showRenameGroupAlert) {
             TextField(L10n.t("snippets.group.name"), text: $groupNameInput)
@@ -211,7 +203,7 @@ struct SnippetManagerView: View {
                 toolbarIcon("square.and.arrow.up", help: L10n.t("snippets.toolbar.export")) {
                     exportSnippets()
                 }
-                toolbarIcon("plus", help: L10n.t("snippets.toolbar.newSnippet"), prominent: true) {
+                toolbarIcon("plus", help: L10n.t("snippets.toolbar.newSnippet")) {
                     createSnippet()
                 }
                 .keyboardShortcut("n")
@@ -272,15 +264,15 @@ struct SnippetManagerView: View {
     private func toolbarIcon(
         _ symbol: String,
         help: String,
-        prominent: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(prominent ? SettingsPalette.onAccent : GlassPalette.secondaryText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(GlassPalette.secondaryText)
+                .frame(width: 24, height: 24)
+                .background(GlassPalette.field, in: RoundedRectangle(cornerRadius: 6))
                 .frame(width: 28, height: 28)
-                .background(prominent ? GlassPalette.accent : GlassPalette.field, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(PreferencesButtonStyle(plain: true))
         .accessibilityLabel(help).help(help)
@@ -323,8 +315,7 @@ struct SnippetManagerView: View {
                 sectionLabel(L10n.t("snippets.group.sidebarTitle"))
                 Spacer()
                 Button {
-                    groupNameInput = ""
-                    showNewGroupAlert = true
+                    showNewGroupSheet = true
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
@@ -663,7 +654,7 @@ struct SnippetManagerView: View {
             Image(systemName: "folder")
                 .font(.system(size: 30))
                 .foregroundColor(GlassPalette.mutedText.opacity(0.55))
-            Button(L10n.t("snippets.group.new.title")) { showNewGroupAlert = true }
+            Button(L10n.t("snippets.group.new.title")) { showNewGroupSheet = true }
                 .font(.system(size: 13))
                 .foregroundColor(GlassPalette.secondaryText)
         }
@@ -698,7 +689,7 @@ struct SnippetManagerView: View {
             manager.editMode = .new(inGroup: gid)
         } else if let first = manager.groups.first {
             manager.editMode = .new(inGroup: first.id)
-        } else { showNewGroupAlert = true }
+        } else { showNewGroupSheet = true }
     }
 
     private var selectedGroupTitle: String {
