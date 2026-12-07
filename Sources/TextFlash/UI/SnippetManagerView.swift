@@ -488,6 +488,7 @@ struct SnippetManagerView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -583,9 +584,15 @@ struct SnippetManagerView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     sectionLabel(L10n.t("snippets.detail.title"))
-                    Text(snippet.abbreviation)
-                        .font(.system(size: 22, weight: .semibold, design: .monospaced))
-                        .foregroundColor(GlassPalette.primaryText)
+                    // 标题优先用描述，帮助用户一眼识别片段用途；没有描述时回退到缩写。
+                    if snippet.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(snippet.abbreviation)
+                            .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    } else {
+                        Text(snippet.description)
+                            .font(.system(size: 22, weight: .semibold))
+                            .lineLimit(2)
+                    }
                 }
 
                 Spacer()
@@ -606,9 +613,7 @@ struct SnippetManagerView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !snippet.description.isEmpty {
-                        DetailField(label: L10n.t("edit.description"), value: snippet.description)
-                    }
+                    DetailField(label: L10n.t("edit.abbreviation"), value: snippet.abbreviation)
 
                     VStack(alignment: .leading, spacing: 9) {
                         sectionLabel(L10n.t("snippets.expandedText"))
@@ -625,7 +630,7 @@ struct SnippetManagerView: View {
                     if let group = manager.groups.first(where: { $0.snippets.contains(where: { $0.id == snippet.id }) }) {
                         DetailField(label: L10n.t("edit.group"), value: group.name)
                         if let updatedAt = snippet.updatedAt {
-                            DetailField(label: L10n.t("snippet.updated"), value: updatedAt.formatted(date: .abbreviated, time: .shortened))
+                            DetailField(label: L10n.t("snippet.updated"), value: L10n.formattedDate(updatedAt))
                         }
                     }
                 }

@@ -126,7 +126,8 @@
 "edit.expandedText" = "Expanded Text";
 "edit.characterCount" = "%d characters";
 "edit.description" = "Description";
-"edit.description.placeholder" = "Optional note";
+"edit.description.placeholder" = "A short note about what this snippet is for";
+"edit.description.required" = "Description is required and is used as the snippet title";
 
 "debug.title" = "Debug Panel";
 "debug.subtitle" = "Inspect the event tap, input buffer, and loaded snippets in real time.";

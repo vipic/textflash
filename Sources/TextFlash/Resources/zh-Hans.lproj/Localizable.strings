@@ -126,7 +126,8 @@
 "edit.expandedText" = "展开文本";
 "edit.characterCount" = "%d 字符";
 "edit.description" = "描述";
-"edit.description.placeholder" = "可选：备注/说明";
+"edit.description.placeholder" = "一句话说明这个片段的用途";
+"edit.description.required" = "描述为必填项，将作为片段标题显示";
 
 "debug.title" = "调试面板";
 "debug.subtitle" = "实时查看事件 tap、输入缓冲区和已加载片段。";

@@ -128,4 +128,21 @@ enum L10n {
     static func f(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: t(key), arguments: arguments)
     }
+
+    /// 按界面语言格式化用户可见日期：中文界面输出「2026年11月6日 11:31」，其他语言跟随系统 locale。
+    static func formattedDate(_ date: Date) -> String {
+        let isChinese: Bool
+        if let code = currentLanguageCode {
+            isChinese = code.hasPrefix("zh")
+        } else {
+            isChinese = Locale.current.language.languageCode?.identifier.hasPrefix("zh") ?? false
+        }
+        guard isChinese else {
+            return date.formatted(date: .abbreviated, time: .shortened)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "y年M月d日 HH:mm"
+        return formatter.string(from: date)
+    }
 }
