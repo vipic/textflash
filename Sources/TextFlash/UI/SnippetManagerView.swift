@@ -488,7 +488,7 @@ struct SnippetManagerView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
         }
     }
 
