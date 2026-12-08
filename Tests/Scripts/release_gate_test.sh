@@ -6,7 +6,27 @@ TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 mkdir -p "$TEST_ROOT/repo/scripts/lib" "$TEST_ROOT/bin"
 cp "$ROOT/release.sh" "$TEST_ROOT/repo/release.sh"
-cp "$ROOT/scripts/lib/command_log.sh" "$TEST_ROOT/repo/scripts/lib/command_log.sh"
+cp "$ROOT/scripts/lib/"{command_log,signing}.sh "$TEST_ROOT/repo/scripts/lib/"
+
+# 仅调用签名适配函数，记录参数，不访问钥匙串。
+(
+    source "$ROOT/scripts/lib/signing.sh"
+    unset CODESIGN_IDENTITY
+    calls=0
+    codesign() {
+        calls=$((calls + 1))
+        [[ $# == 5 && $1 == --force && $2 == --deep && $3 == --sign && $4 == "$expected" && $5 == 'Test App' ]] || exit 2
+        return "$status"
+    }
+    expected=Nekutai status=0
+    sign_app 'Test App'
+    expected='Other Identity' status=41
+    CODESIGN_IDENTITY="$expected" sign_app 'Test App' && exit 3
+    [[ $? == 41 && $calls == 2 ]]
+    CODESIGN_IDENTITY=- sign_app 'Test App' 2>/dev/null && exit 4
+    [[ $calls == 2 ]]
+)
+unset CODESIGN_IDENTITY
 
 make_stub() {
     local name="$1"

@@ -36,7 +36,7 @@ mise run deploy         # 编译 → 打包 → 签名 → 启动开发版
 1. `lint:scripts`：对全部 shell 脚本做 `bash -n`。
 2. `lint:design`：拒绝 `SoftTheme.swift` 之外的 `Color(red:` / `Color(.sRGB` 颜色字面量。
 3. `test:restore`：`Tests/Scripts/restore_behavior_test.sh`，在临时数据目录里验证恢复脚本的失败路径（无效数据库、运行中未退出、保护快照）。
-4. `test:release-gate`：`Tests/Scripts/release_gate_test.sh`，用桩命令验证 `mise run check` 失败时不会推送 tag 或创建 Release。
+4. `test:release-gate`：`Tests/Scripts/release_gate_test.sh`，用桩命令验证默认及自定义签名身份、拒绝 ad-hoc、签名失败不回退，以及 `mise run check` 失败时不会推送 tag 或创建 Release。
 5. `test`：Swift Testing 单测。
 6. `build:release`：release 编译必须通过。
 

@@ -14,7 +14,8 @@ STAGING="$PROJECT_DIR/.release_staging"
 RESOURCE_DIR="$PROJECT_DIR/Sources/TextFlash/Resources"
 DIST_DIR="$PROJECT_DIR/dist"
 BUNDLE_ID="com.nekutai.textflash"
-IDENTITY="${CODESIGN_IDENTITY:-Nekutai}"
+source "$PROJECT_DIR/scripts/lib/signing.sh"
+IDENTITY="$(stable_signing_identity)"
 cd "$PROJECT_DIR"
 
 # 解析参数
@@ -96,7 +97,7 @@ if [ -n "$(git status --porcelain)" ] && ! $ALLOW_DIRTY; then
     echo "❌ 工作区有未提交改动。请先提交。"
     exit 1
 fi
-if [ "$IDENTITY" = "-" ] || ! security find-identity -v -p codesigning | grep -Fq "\"$IDENTITY\""; then
+if ! security find-identity -v -p codesigning | grep -Fq "\"$IDENTITY\""; then
     echo "❌ 找不到稳定代码签名身份：${IDENTITY}；不会回退为 ad-hoc。"
     exit 1
 fi
@@ -212,18 +213,13 @@ step 6 "代码签名"
 
 # 固定作者级证书签名 = TCC/Accessibility 授权持久保留
 # 默认使用 Nekutai；通过 CODESIGN_IDENTITY 环境变量指定其他自签名或开发者账号证书。
-if [ "$IDENTITY" = "-" ]; then
-    echo "❌ TextFlash 需要稳定代码签名以保留辅助功能授权，不能使用 ad-hoc 签名。"
-    echo "   请创建自签名代码签名证书，或设置 CODESIGN_IDENTITY 为开发者账号证书。"
-    exit 1
-fi
 echo "🔐 签名身份: $IDENTITY"
 
 # 公证提醒（需要付费开发者账号）
 # 有账号后加一行：
 #   xcrun notarytool submit "$DMG_PATH" --keychain-profile "AC_PASSWORD" --wait
 
-if ! command_log_run codesign_app codesign --force --deep --sign "$IDENTITY" "$STAGING/$APP_NAME.app"; then
+if ! command_log_run codesign_app sign_app "$STAGING/$APP_NAME.app"; then
     echo "❌ \"$IDENTITY\" 签名失败。TextFlash 不会改用 ad-hoc，因为这会破坏辅助功能授权体验。"
     echo "   请检查钥匙串中是否存在该代码签名证书，或通过 CODESIGN_IDENTITY 指定稳定证书。"
     exit 1

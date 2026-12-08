@@ -9,18 +9,9 @@ import Testing
     #expect(result == .success(.exportSnippets(output: nil)))
 }
 
-@Test func cliParseExportSnippetsWithShortOutputFlag() throws {
-    let result = CLIController.parse(arguments: ["export", "snippets", "-o", "/tmp/x.json"])
-    #expect(result == .success(.exportSnippets(output: "/tmp/x.json")))
-}
-
-@Test func cliParseExportSnippetsWithLongOutputFlag() throws {
-    let result = CLIController.parse(arguments: ["export", "snippets", "--output", "/tmp/x.json"])
-    #expect(result == .success(.exportSnippets(output: "/tmp/x.json")))
-}
-
-@Test func cliParseExportSnippetsWithEqualsOutputFlag() throws {
-    let result = CLIController.parse(arguments: ["export", "snippets", "--output=/tmp/x.json"])
+@Test(arguments: [["-o", "/tmp/x.json"], ["--output", "/tmp/x.json"], ["--output=/tmp/x.json"]])
+func cliParseExportSnippetsWithOutputFlag(_ option: [String]) {
+    let result = CLIController.parse(arguments: ["export", "snippets"] + option)
     #expect(result == .success(.exportSnippets(output: "/tmp/x.json")))
 }
 
