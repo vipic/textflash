@@ -37,7 +37,7 @@ final class DatabaseManager {
 
         let dir = appSupport.appendingPathComponent("TextFlash")
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try PrivateStorage.ensureDirectory(dir)
         } catch {
             dbPath = dir.appendingPathComponent("textflash.db").path
             let nsError = error as NSError
@@ -67,7 +67,23 @@ final class DatabaseManager {
 
     @discardableResult
     private func openDatabase() -> Bool {
-        if sqlite3_open(dbPath, &db) != SQLITE_OK {
+        let inMemory = dbPath == ":memory:"
+        if !inMemory {
+            do {
+                try PrivateStorage.ensureFile(URL(fileURLWithPath: dbPath), createIfMissing: true)
+                for suffix in ["-wal", "-shm", "-journal"] {
+                    try PrivateStorage.ensureFile(URL(fileURLWithPath: dbPath + suffix))
+                }
+            } catch {
+                let nsError = error as NSError
+                initializationError = L10n.f("db.create", nsError.domain, nsError.code)
+                print("[DatabaseManager] \(initializationError ?? "初始化失败")")
+                return false
+            }
+        }
+        // 仅磁盘库需要预先创建私有文件；保留测试用 SQLite 内存库语义。
+        let result = inMemory ? sqlite3_open(":memory:", &db) : sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READWRITE, nil)
+        if result != SQLITE_OK {
             initializationError = L10n.f("db.open", lastError())
             print("[DatabaseManager] \(initializationError ?? "初始化失败")")
             if let db = db { sqlite3_close(db) }

@@ -244,7 +244,7 @@ enum CLIController {
         let defaults = UserDefaults.standard
         let config = TextFlashConfigBackup(
             language: defaults.string(forKey: AppSettingsKeys.language) ?? AppLanguage.system.rawValue,
-            deletionSettleDelayPerCharacter: defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double ?? 20,
+            deletionSettleDelayPerCharacter: DeletionDelay.effectiveValue(defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double),
             triggerMatchingMode: defaults.string(forKey: AppSettingsKeys.triggerMatchingMode) ?? TriggerMatchingMode.anywhere.rawValue,
             launchAtLogin: LoginItemController.isEnabled,
             unicodeInputBundleIDs: defaults.stringArray(forKey: AppSettingsKeys.unicodeInputBundleIDs) ?? [],
@@ -255,13 +255,16 @@ enum CLIController {
         return try encoder.encode(config)
     }
 
-    static func importConfig(from path: String) throws {
-        let data = try readImportFile(path: path)
+    static func decodeConfigForImport(_ data: Data) throws -> TextFlashConfigBackup {
         let config: TextFlashConfigBackup
         do {
             config = try JSONDecoder().decode(TextFlashConfigBackup.self, from: data)
         } catch {
             throw CLIError.invalidImport("无法识别为配置文件：\(error.localizedDescription)")
+        }
+
+        if let delay = config.deletionSettleDelayPerCharacter, !DeletionDelay.isValid(delay) {
+            throw CLIError.invalidImport("退格等待时间必须在 0～200 毫秒/字符之间")
         }
 
         // 全部字段都缺失时视为无效文件（防止误把片段 JSON 当配置导入）
@@ -274,7 +277,11 @@ enum CLIController {
         guard fieldsPresent else {
             throw CLIError.invalidImport("未识别到任何配置字段")
         }
+        return config
+    }
 
+    static func importConfig(from path: String) throws {
+        let config = try decodeConfigForImport(readImportFile(path: path))
         var warnings: [String] = []
         let defaults = UserDefaults.standard
 

@@ -1,4 +1,5 @@
 import Cocoa
+import Carbon.HIToolbox
 import CoreGraphics
 import OSLog
 
@@ -52,8 +53,12 @@ public final class EventController {
     var inputBuffer = ""
     /// 是否正在运行（调试用）
     var isRunning = false
+    private var injectionInProgress = false
     /// 是否正在注入（调试用）
-    var isInjecting = false
+    var isInjecting: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return injectionInProgress
+    }
     /// Event tap 自动恢复次数（调试用）
     var tapRecoveryCount = 0
     private let stateLock = NSRecursiveLock()
@@ -293,7 +298,7 @@ public final class EventController {
     /// Updates the input buffer and returns true when the original keyDown event
     /// must be suppressed because TextFlash will re-inject the trigger itself.
     private func processKeyboardEvent(_ event: CGEvent) -> Bool {
-        guard !isInjecting else { return false }
+        guard !injectionInProgress else { return false }
 
         // 本应用窗口输入时完全放行，避免全局 tap / AX 查询干扰粘贴等编辑快捷键。
         if let frontApp = frontmostApplicationInfo(), frontApp.isTextFlash {
@@ -356,11 +361,9 @@ public final class EventController {
             guard let match = matcher.match(in: inputBuffer), shouldTrigger(match: match, in: inputBuffer) else {
                 return false
             }
-            guard !isFocusedElementSecure() else {
-                return false
-            }
+            guard let target = authorizedInjectionTarget() else { return false }
             inject(
-                abbreviation: match.abbreviation,
+                target: target,
                 expansion: match.expansion,
                 triggerChar: char,
                 deletionCount: match.abbreviation.count
@@ -376,12 +379,12 @@ public final class EventController {
         }
 
         // 即时触发时拦截最后一个按键，只删除已经进入目标应用的前缀。
-        guard !isFocusedElementSecure() else {
+        guard let target = authorizedInjectionTarget() else {
             inputBuffer = ""
             return false
         }
         inject(
-            abbreviation: match.abbreviation,
+            target: target,
             expansion: match.expansion,
             triggerChar: nil,
             deletionCount: max(0, match.abbreviation.count - 1)
@@ -410,144 +413,111 @@ public final class EventController {
     /// 5. 优先通过 Accessibility 写入展开文本
     /// 6. 失败时回退到 Unicode 事件注入
     /// 7. 移动光标到 {cursor} 位置
-    private func inject(
-        abbreviation: String,
-        expansion: String,
-        triggerChar: Character?,
-        deletionCount: Int
-    ) {
-        isInjecting = true
+    private struct InjectionTarget {
+        let pid: pid_t
+        let bundleID: String
+        let element: AXUIElement
+    }
 
-        // Step 0: 处理变量占位符
-        let processor = VariableProcessor()
-        let (processedText, cursorOffset) = processor.process(text: expansion)
+    private func inject(target: InjectionTarget, expansion: String, triggerChar: Character?, deletionCount: Int) {
+        injectionInProgress = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // 变量处理、输入法操作和事件投递均不在 event tap 回调执行。
+            let (processedText, cursorOffset) = VariableProcessor().process(text: expansion)
+            guard self.canContinueInjection(to: target) else { return self.endInjection() }
+            NSTextInputContext.current?.discardMarkedText()
+            self.scheduleReplacement(target: target, text: processedText, triggerChar: triggerChar,
+                                     cursorOffset: cursorOffset, deletionCount: deletionCount)
+        }
+    }
 
-        // Step 1: 清除输入法组合缓冲区
-        NSTextInputContext.current?.discardMarkedText()
-
-        // Step 2: 延时 5ms 等待 discard 生效，然后注入
+    private func scheduleReplacement(target: InjectionTarget, text: String, triggerChar: Character?, cursorOffset: Int, deletionCount: Int) {
+        // 等待输入法清除组合缓冲后，重新确认原目标再发送退格。
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(5)) { [weak self] in
-            guard let self = self else { return }
-
-            // Step 3: 发送退格事件删除缩写（每个字符一个退格）
-            let backspaceCount = deletionCount
-            for _ in 0..<backspaceCount {
-                self.postKeyEvent(keyCode: 51, keyDown: true)  // kVK_Delete
-                self.postKeyEvent(keyCode: 51, keyDown: false)
+            guard let self else { return }
+            guard self.canContinueInjection(to: target) else { return self.endInjection() }
+            for _ in 0..<deletionCount {
+                self.postKeyEvent(keyCode: 51, keyDown: true, to: target.pid)  // kVK_Delete
+                self.postKeyEvent(keyCode: 51, keyDown: false, to: target.pid)
             }
 
-            // Telegram 等应用会延迟处理退格事件；等待缩写删除落地后再写入，避免尾部被后续退格误删。
-            let delayPerCharacter = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double ?? 20
-            let deleteSettleDelay = max(20, Int(Double(backspaceCount) * delayPerCharacter))
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(deleteSettleDelay)) { [weak self] in
-                guard let self = self else { return }
-                // Step 4: 写入展开文本。配置为 Unicode 的应用和 WebView 直接走 Unicode。
-                let insertionText = processedText + (triggerChar.map(String.init) ?? "")
-                if self.shouldPreferUnicodeInsertionForFocusedApplication() {
-                    self.postUnicodeString(insertionText)
-                    self.finishInjection(
-                        cursorOffset: cursorOffset,
-                        triggerChar: triggerChar,
-                        textLength: processedText.count
-                    )
+            // 等待慢应用处理退格；即使配置来自旧版或外部写入，延迟也必须有界。
+            let configuredDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
+            let wait = DeletionDelay.settleMilliseconds(backspaceCount: deletionCount, configuredDelay: configuredDelay)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(wait)) { [weak self] in
+                guard let self else { return }
+                guard self.canContinueInjection(to: target) else { return self.endInjection() }
+                let insertionText = text + (triggerChar.map(String.init) ?? "")
+                let cursorBack = cursorOffset >= 0 ? text.count + (triggerChar == nil ? 0 : 1) - cursorOffset : 0
+                if self.unicodeBundleIDs.contains(target.bundleID) || self.isElementInWebView(target.element) {
+                    guard self.postUnicodeString(insertionText, to: target) else { return self.endInjection() }
+                    self.finishInjection(target: target, cursorBack: cursorBack)
                 } else {
-                    self.insertWithAccessibilityFallback(
-                        insertionText,
-                        cursorOffset: cursorOffset,
-                        triggerChar: triggerChar,
-                        textLength: processedText.count
-                    )
+                    self.insertWithAccessibilityFallback(insertionText, target: target, cursorBack: cursorBack)
                 }
             }
         }
     }
 
+    private func endInjection() {
+        stateLock.lock(); defer { stateLock.unlock() }
+        injectionInProgress = false
+    }
+
     /// 发送一个按键事件（使用 privateState 源以避免自触发）
-    private func postKeyEvent(keyCode: CGKeyCode, keyDown: Bool) {
+    private func postKeyEvent(keyCode: CGKeyCode, keyDown: Bool, to pid: pid_t) {
         guard let source = CGEventSource(stateID: .privateState) else { return }
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: keyDown) else { return }
         event.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
-        event.post(tap: .cghidEventTap)
+        event.postToPid(pid)
     }
 
     /// 优先通过 Accessibility 写入展开文本；AX 返回成功并不代表内容真的落地，
     /// 部分应用（Electron / 自绘输入框等）会静默忽略写入。
     /// 写入前后对比可观测快照，必要时延迟复查，确认失败后回退 Unicode 并记住该应用。
-    private func insertWithAccessibilityFallback(
-        _ text: String,
-        cursorOffset: Int,
-        triggerChar: Character?,
-        textLength: Int
-    ) {
-        func finish() {
-            finishInjection(cursorOffset: cursorOffset, triggerChar: triggerChar, textLength: textLength)
+    private func insertWithAccessibilityFallback(_ text: String, target: InjectionTarget, cursorBack: Int) {
+        guard !text.isEmpty else { return finishInjection(target: target, cursorBack: cursorBack) }
+        let snapshotBefore = axInsertionSnapshot(of: target.element)
+        guard canContinueInjection(to: target) else { return endInjection() }
+        guard AXUIElementSetAttributeValue(target.element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
+            guard postUnicodeString(text, to: target) else { return endInjection() }
+            return finishInjection(target: target, cursorBack: cursorBack)
         }
 
-        guard !text.isEmpty else { return finish() }
-        guard let element = focusedTextElement() else {
-            postUnicodeString(text)
-            return finish()
+        // 不可观测或已落地时不补写，避免重复。
+        if !snapshotBefore.isObservable || axInsertionSnapshot(of: target.element).confirmsChange(from: snapshotBefore) {
+            return finishInjection(target: target, cursorBack: cursorBack)
         }
 
-        let snapshotBefore = axInsertionSnapshot(of: element)
-        let targetBundleID = currentTargetBundleID()
-        guard AXUIElementSetAttributeValue(
-            element,
-            kAXSelectedTextAttribute as CFString,
-            text as CFTypeRef
-        ) == .success else {
-            postUnicodeString(text)
-            return finish()
-        }
-
-        // 应用不暴露任何可校验属性时只能信任 AX，避免重复写入。
-        guard snapshotBefore.isObservable else { return finish() }
-        guard !axInsertionSnapshot(of: element).confirmsChange(from: snapshotBefore) else { return finish() }
-
-        // AX 声称成功但快照未变：稍后复查一次，避免把异步落地的应用误判为失败。
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Self.silentInsertionRecheckDelay)) { [weak self] in
-            guard let self = self else { return }
-            guard !self.axInsertionSnapshot(of: element).confirmsChange(from: snapshotBefore) else {
-                return finish()
+            guard let self else { return }
+            guard self.canContinueInjection(to: target) else { return self.endInjection() }
+            if !self.axInsertionSnapshot(of: target.element).confirmsChange(from: snapshotBefore) {
+                guard self.postUnicodeString(text, to: target) else { return self.endInjection() }
+                self.rememberUnicodeApplication(afterSilentAXFailureFor: target.bundleID)
             }
-            self.postUnicodeString(text)
-            self.rememberUnicodeApplication(afterSilentAXFailureFor: targetBundleID)
-            finish()
+            self.finishInjection(target: target, cursorBack: cursorBack)
         }
     }
 
-    /// Step 6: 播放成功提示音，按 {cursor} 偏移移动光标并解除注入状态。
-    private func finishInjection(cursorOffset: Int, triggerChar: Character?, textLength: Int) {
-        // 写入流程走到这里说明展开已落地，提示音放在主队列上由 AppKit 播放。
+    private func finishInjection(target: InjectionTarget, cursorBack: Int) {
         ExpansionSound.playIfEnabled()
-
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in
-            guard let self = self else { return }
-            if cursorOffset >= 0 {
-                let triggerLen = triggerChar != nil ? 1 : 0
-                self.moveCursorLeft(by: textLength + triggerLen - cursorOffset)
+            guard let self else { return }
+            defer { self.endInjection() }
+            if cursorBack > 0, self.canContinueInjection(to: target) {
+                self.moveCursorLeft(by: cursorBack, to: target.pid)
             }
-            self.isInjecting = false
         }
     }
 
-    /// AX 写入被静默忽略：把当前应用加入 Unicode 输入列表，后续展开直接走 Unicode。
-    private func rememberUnicodeApplication(afterSilentAXFailureFor bundleID: String?) {
-        guard let bundleID else { return }
+    /// AX 写入被静默忽略：把原目标应用加入 Unicode 输入列表。
+    private func rememberUnicodeApplication(afterSilentAXFailureFor bundleID: String) {
         var bundleIDs = unicodeBundleIDs
         guard bundleIDs.insert(bundleID).inserted else { return }
         unicodeBundleIDs = bundleIDs
         Self.log.notice("AX 写入未落地，已将应用加入 Unicode 输入列表: \(bundleID, privacy: .public)")
-    }
-
-    /// 写入目标应用（排除 TextFlash 自身），用于把失败学习结果归到正确的 bundle id。
-    private func currentTargetBundleID() -> String? {
-        stateLock.lock()
-        let fallbackApp = lastNonTextFlashApplication
-        stateLock.unlock()
-
-        guard let app = focusedApplicationInfo() ?? fallbackApp, !app.isTextFlash else { return nil }
-        return app.bundleID
     }
 
     /// AX 可观测的插入结果快照，用于识别“返回成功但内容未落地”。
@@ -615,19 +585,8 @@ public final class EventController {
         }
     }
 
-    private func shouldPreferUnicodeInsertionForFocusedApplication() -> Bool {
-        if let app = focusedApplicationInfo() ?? lastNonTextFlashApplication,
-           unicodeBundleIDs.contains(app.bundleID) {
-            return true
-        }
-
-        return isFocusedElementInWebView()
-    }
-
-    /// 检查当前 focused element 是否在 WebView（AXWebArea）内。
-    /// WebView 内的元素通过 AXSelectedText 写入不可靠，应走 Unicode 事件注入。
-    private func isFocusedElementInWebView() -> Bool {
-        guard let element = focusedTextElement() else { return false }
+    /// WebView 内的已授权元素通过 AXSelectedText 写入不可靠，应走 Unicode 事件注入。
+    private func isElementInWebView(_ element: AXUIElement) -> Bool {
         var current: AXUIElement? = element
         for _ in 0..<10 {
             guard let el = current else { break }
@@ -654,72 +613,86 @@ public final class EventController {
     }
 
     /// 通过 Unicode 字符串注入文本——绕过键盘布局映射
-    private func postUnicodeString(_ text: String) {
-        guard let source = CGEventSource(stateID: .privateState) else { return }
-
+    private func postUnicodeString(_ text: String, to target: InjectionTarget) -> Bool {
         let utf16Chars = Array(text.utf16)
-        guard !utf16Chars.isEmpty else { return }
-
-        // 创建事件并设置 Unicode 字符串
-        guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) else { return }
-        event.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
-
+        if utf16Chars.isEmpty { return canContinueInjection(to: target) }
+        guard let source = CGEventSource(stateID: .privateState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else { return false }
+        down.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
+        up.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
         utf16Chars.withUnsafeBufferPointer { ptr in
-            event.keyboardSetUnicodeString(
-                stringLength: utf16Chars.count,
-                unicodeString: ptr.baseAddress
-            )
+            down.keyboardSetUnicodeString(stringLength: ptr.count, unicodeString: ptr.baseAddress)
         }
 
-        event.post(tap: .cghidEventTap)
-
-        // keyUp
-        guard let keyUpEvent = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else { return }
-        keyUpEvent.post(tap: .cghidEventTap)
+        guard canContinueInjection(to: target) else { return false }
+        down.postToPid(target.pid)
+        up.postToPid(target.pid)
+        return true
     }
 
     /// 向左移动光标 n 个字符（发送左箭头按键）
-    private func moveCursorLeft(by count: Int) {
-        guard count > 0, let source = CGEventSource(stateID: .privateState) else { return }
+    private func moveCursorLeft(by count: Int, to pid: pid_t) {
         for _ in 0..<count {
-            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0x7B, keyDown: true), // kVK_LeftArrow
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: 0x7B, keyDown: false)
-            else { continue }
-            down.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
-            up.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            postKeyEvent(keyCode: 0x7B, keyDown: true, to: pid)
+            postKeyEvent(keyCode: 0x7B, keyDown: false, to: pid)
         }
     }
 
     // MARK: - Secure Field Detection
 
-    /// 检查当前焦点元素是否为安全文本域（密码框）。
-    /// 某些 Electron/WebView 应用无法稳定暴露 focused UI element；这种情况只在能明确识别安全输入框时才阻止展开。
-    private func isFocusedElementSecure() -> Bool {
-        guard let axElement = focusedTextElement() else { return false }
+    enum AXProtection {
+        case clear, secure, unknown
 
-        // 方法1：检查 AXIsSecureTextField 属性
-        var isSecure: CFTypeRef?
-        if AXUIElementCopyAttributeValue(
-            axElement, "AXIsSecureTextField" as CFString, &isSecure
-        ) == .success {
-            if let secure = isSecure as? Bool, secure {
-                return true
+        init(result: AXError, indicatesSecure: Bool?) {
+            switch result {
+            // 普通文本控件可省略这两个可选属性；仍须另外验证角色。
+            case .noValue, .attributeUnsupported: self = .clear
+            case .success:
+                if let indicatesSecure { self = indicatesSecure ? .secure : .clear }
+                else { self = .unknown }
+            default: self = .unknown
             }
         }
+    }
 
-        // 方法2：备选检查 subrole
-        var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(
-            axElement, kAXSubroleAttribute as CFString, &subrole
-        ) == .success {
-            if let subroleStr = subrole as? String, subroleStr == "AXSecureTextField" {
-                return true
-            }
+    static func permitsInjection(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
+        guard !secureInput, attribute == .clear, subrole == .clear else { return false }
+        return role == kAXTextFieldRole as String || role == kAXTextAreaRole as String
+    }
+
+    private func authorizedInjectionTarget() -> InjectionTarget? {
+        guard !IsSecureEventInputEnabled(),
+              let frontmost = NSWorkspace.shared.frontmostApplication,
+              let application = FocusedApplicationInfo(runningApp: frontmost),
+              !application.isTextFlash, !excludedBundleIDs.contains(application.bundleID),
+              let element = focusedTextElement() else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid == frontmost.processIdentifier else { return nil }
+
+        let role = axStringAttribute(element, kAXRoleAttribute as CFString)
+        var secureValue: CFTypeRef?
+        let attributeResult = AXUIElementCopyAttributeValue(element, "AXIsSecureTextField" as CFString, &secureValue)
+        let secureFlag = secureValue.flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? $0 as? Bool : nil }
+        var subroleValue: CFTypeRef?
+        let subroleResult = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleValue)
+        let secureSubrole = (subroleValue as? String).flatMap { subrole -> Bool? in
+            guard subrole != kAXUnknownSubrole as String else { return nil }
+            return subrole == kAXSecureTextFieldSubrole as String
         }
+        guard Self.permitsInjection(role: role, secureInput: IsSecureEventInputEnabled(),
+                                   attribute: AXProtection(result: attributeResult, indicatesSecure: secureFlag),
+                                   subrole: AXProtection(result: subroleResult, indicatesSecure: secureSubrole)),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+        return InjectionTarget(pid: pid, bundleID: application.bundleID, element: element)
+    }
 
-        return false
+    private func canContinueInjection(to target: InjectionTarget) -> Bool {
+        stateLock.lock()
+        let active = isRunning && injectionInProgress
+        stateLock.unlock()
+        guard active, let current = authorizedInjectionTarget() else { return false }
+        return current.pid == target.pid && CFEqual(current.element, target.element)
     }
 
     private func focusedTextElement() -> AXUIElement? {

@@ -104,7 +104,7 @@ final class UpdateChecker {
         defaults.object(forKey: lastCheckKey) as? Date
     }
 
-    func downloadBinary(from urlString: String, expectedSize: Int, onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+    func downloadBinary(from urlString: String, expectedSize: Int, onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> UpdateWorkspace {
         guard let url = URL(string: urlString) else {
             throw UpdateError.invalidURL
         }
@@ -121,34 +121,30 @@ final class UpdateChecker {
         }
     }
 
-    func applyUpdate(dmgAt tempURL: URL, expectedVersion: String) throws {
+    func applyUpdate(in workspace: UpdateWorkspace, expectedVersion: String) throws {
+        var handedOff = false
+        defer { if !handedOff { workspace.discard() } }
         guard let updateDirectory = Self.updateDiagnosticsDirectory else {
             throw UpdateError.diagnosticsUnavailable
         }
-        try FileManager.default.createDirectory(at: updateDirectory, withIntermediateDirectories: true)
-
-        let stableDMG = URL(fileURLWithPath: NSTemporaryDirectory() + "textflash_update.dmg")
-        try? FileManager.default.removeItem(at: stableDMG)
-        try FileManager.default.moveItem(at: tempURL, to: stableDMG)
-
-        let scriptPath = NSTemporaryDirectory() + "textflash_update.sh"
-        let script = UpdateInstallScriptBuilder.script()
-
-        try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
+        try PrivateStorage.ensureDirectory(updateDirectory)
+        try workspace.writeInstaller()
 
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
         task.arguments = [
             "/bin/bash",
-            scriptPath,
-            stableDMG.path,
+            workspace.installer.path,
+            workspace.dmg.path,
             Bundle.main.bundlePath,
             Self.displayVersion(expectedVersion),
             String(ProcessInfo.processInfo.processIdentifier),
             updateDirectory.path
         ]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
         try task.run()
+        handedOff = true
 
         NSApp.terminate(nil)
     }
@@ -250,14 +246,33 @@ final class UpdateChecker {
     }
 }
 
+struct UpdateWorkspace {
+    let directory: URL
+    var dmg: URL { directory.appendingPathComponent("update.dmg") }
+    var installer: URL { directory.appendingPathComponent("install.sh") }
+
+    init() throws { directory = try PrivateStorage.temporaryDirectory() }
+
+    func writeInstaller() throws {
+        let handle = try PrivateStorage.createFile(installer)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: Data(UpdateInstallScriptBuilder.script().utf8))
+        try handle.close()
+    }
+
+    func discard() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
 private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate {
     private let onProgress: (@Sendable (Double) -> Void)?
     private let expectedSize: Int
     private var lastProgress = 0.0
     private var totalBytesWritten: Int64 = 0
     private var totalBytesExpectedToWrite: Int64 = 0
-    private var continuation: CheckedContinuation<URL, Error>?
-    private var fileURL: URL?
+    private var continuation: CheckedContinuation<UpdateWorkspace, Error>?
+    private var workspace: UpdateWorkspace?
     private var fileHandle: FileHandle?
     private var didReceiveSuccessfulResponse = false
     private var didFinish = false
@@ -267,19 +282,15 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
         self.onProgress = onProgress
     }
 
-    func download(from url: URL, using session: URLSession) async throws -> URL {
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("textflash-update-\(UUID().uuidString).dmg")
-        FileManager.default.createFile(atPath: tempURL.path, contents: nil)
-
+    func download(from url: URL, using session: URLSession) async throws -> UpdateWorkspace {
+        let workspace = try UpdateWorkspace()
         do {
-            fileHandle = try FileHandle(forWritingTo: tempURL)
+            fileHandle = try PrivateStorage.createFile(workspace.dmg)
         } catch {
-            try? FileManager.default.removeItem(at: tempURL)
+            workspace.discard()
             throw error
         }
-
-        fileURL = tempURL
+        self.workspace = workspace
 
         let task = session.dataTask(with: url)
         return try await withCheckedThrowingContinuation { continuation in
@@ -345,7 +356,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
             finish(with: error)
             return
         }
-        guard didReceiveSuccessfulResponse, let fileURL else {
+        guard didReceiveSuccessfulResponse, let workspace else {
             finish(with: UpdateChecker.UpdateError.downloadFailed)
             return
         }
@@ -355,14 +366,14 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
         }
 
         onProgress?(1.0)
-        finish(with: fileURL)
+        finish(with: workspace)
     }
 
-    private func finish(with url: URL) {
+    private func finish(with workspace: UpdateWorkspace) {
         guard !didFinish else { return }
         didFinish = true
         closeFile()
-        continuation?.resume(returning: url)
+        continuation?.resume(returning: workspace)
         continuation = nil
     }
 
@@ -370,9 +381,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
         guard !didFinish else { return }
         didFinish = true
         closeFile()
-        if let fileURL {
-            try? FileManager.default.removeItem(at: fileURL)
-        }
+        workspace?.discard()
         continuation?.resume(throwing: error)
         continuation = nil
     }

@@ -51,6 +51,25 @@ enum TriggerMatchingMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum DeletionDelay {
+    static let allowedRange: ClosedRange<Double> = 0...200
+    static let defaultValue: Double = 20
+
+    static func isValid(_ value: Double) -> Bool {
+        value.isFinite && allowedRange.contains(value)
+    }
+
+    static func effectiveValue(_ value: Double?) -> Double {
+        guard let value, isValid(value) else { return defaultValue }
+        return value
+    }
+
+    static func settleMilliseconds(backspaceCount: Int, configuredDelay: Double?) -> Int {
+        let wait = Double(max(0, backspaceCount)) * effectiveValue(configuredDelay)
+        return Int(min(max(defaultValue, wait), 10_000))
+    }
+}
+
 enum AppSettingsKeys {
     static let hasPresentedSnippetWindow = "TextFlashHasPresentedSnippetWindow"
     static let language = "TextFlashAppLanguage"
@@ -92,7 +111,7 @@ final class AppSettings: ObservableObject {
         let stored = UserDefaults.standard.string(forKey: AppSettingsKeys.language)
         language = stored.flatMap(AppLanguage.init(rawValue:)) ?? .system
         let storedDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
-        deletionSettleDelayPerCharacter = storedDelay ?? 20
+        deletionSettleDelayPerCharacter = DeletionDelay.effectiveValue(storedDelay)
         let storedTriggerMode = UserDefaults.standard.string(forKey: AppSettingsKeys.triggerMatchingMode)
         triggerMatchingMode = storedTriggerMode.flatMap(TriggerMatchingMode.init(rawValue:)) ?? .anywhere
         playExpansionSound = UserDefaults.standard.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true

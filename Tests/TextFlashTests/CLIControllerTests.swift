@@ -129,6 +129,27 @@ func cliParseExportSnippetsWithOutputFlag(_ option: [String]) {
     #expect(decoded == config)
 }
 
+@Test(arguments: [0.0, 35.0, 200.0])
+func configImportAcceptsSupportedDeletionDelays(_ delay: Double) throws {
+    let data = try JSONEncoder().encode(TextFlashConfigBackup(deletionSettleDelayPerCharacter: delay))
+    #expect(try CLIController.decodeConfigForImport(data).deletionSettleDelayPerCharacter == delay)
+}
+
+@Test(arguments: [-1.0, 201.0, Double.greatestFiniteMagnitude])
+func configImportRejectsOutOfRangeDeletionDelays(_ delay: Double) throws {
+    let data = try JSONEncoder().encode(TextFlashConfigBackup(language: "en", deletionSettleDelayPerCharacter: delay))
+    #expect(throws: CLIError.self) { try CLIController.decodeConfigForImport(data) }
+}
+
+@Test func invalidStoredDelayUsesSafeDefault() {
+    for value in [nil, -1.0, 201.0, .nan, .infinity, -.infinity, .greatestFiniteMagnitude] as [Double?] {
+        #expect(DeletionDelay.settleMilliseconds(backspaceCount: 2, configuredDelay: value) == 40)
+    }
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 1, configuredDelay: 0) == 20)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 2, configuredDelay: 200) == 400)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: Int.max, configuredDelay: 200) == 10_000)
+}
+
 @Test func configBackupDecodesPartialJSON() throws {
     let json = """
     {

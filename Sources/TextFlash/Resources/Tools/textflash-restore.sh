@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+umask 077
 
 usage() {
     cat <<'USAGE'
@@ -23,6 +24,7 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ $# -ne 1 ]; then
 fi
 
 BACKUP_DIR="$1"
+case "$BACKUP_DIR" in /*) ;; *) BACKUP_DIR="$PWD/$BACKUP_DIR" ;; esac
 DB_BACKUP="$BACKUP_DIR/textflash.db"
 PREFS_BACKUP="$BACKUP_DIR/preferences.plist"
 
@@ -53,6 +55,7 @@ DATA_DIR="$HOME/Library/Application Support/TextFlash"
 if [ -n "${TEXTFLASH_DATA_DIR:-}" ]; then
     DATA_DIR="$TEXTFLASH_DATA_DIR"
 fi
+case "$DATA_DIR" in /*) ;; *) DATA_DIR="$PWD/$DATA_DIR" ;; esac
 DB_PATH="$DATA_DIR/textflash.db"
 
 if ! command -v sqlite3 >/dev/null 2>&1; then
@@ -62,10 +65,10 @@ fi
 
 validate_database() {
     local candidate="$1"
-    [ "$(sqlite3 "$candidate" 'PRAGMA integrity_check;' 2>/dev/null)" = "ok" ] || return 1
-    [ "$(sqlite3 "$candidate" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('groups','snippets');" 2>/dev/null)" = "2" ] || return 1
-    [ "$(sqlite3 "$candidate" "SELECT count(*) FROM pragma_table_info('groups') WHERE name IN ('id','name','sort_order');" 2>/dev/null)" = "3" ] || return 1
-    [ "$(sqlite3 "$candidate" "SELECT count(*) FROM pragma_table_info('snippets') WHERE name IN ('id','group_id','abbreviation','expanded_text','description','sort_order');" 2>/dev/null)" = "6" ] || return 1
+    [ "$(sqlite3 -batch -init /dev/null "$candidate" 'PRAGMA integrity_check;' 2>/dev/null)" = "ok" ] || return 1
+    [ "$(sqlite3 -batch -init /dev/null "$candidate" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('groups','snippets');" 2>/dev/null)" = "2" ] || return 1
+    [ "$(sqlite3 -batch -init /dev/null "$candidate" "SELECT count(*) FROM pragma_table_info('groups') WHERE name IN ('id','name','sort_order');" 2>/dev/null)" = "3" ] || return 1
+    [ "$(sqlite3 -batch -init /dev/null "$candidate" "SELECT count(*) FROM pragma_table_info('snippets') WHERE name IN ('id','group_id','abbreviation','expanded_text','description','sort_order');" 2>/dev/null)" = "6" ] || return 1
 }
 
 if ! validate_database "$DB_BACKUP"; then
@@ -88,23 +91,35 @@ if pgrep -x TextFlash >/dev/null 2>&1; then
     fi
 fi
 
-mkdir -p "$DATA_DIR"
+if [ -L "$DATA_DIR" ] || [ -L "$DB_PATH" ]; then
+    echo "Restore aborted: the data directory or database is a symbolic link" >&2
+    exit 1
+fi
+mkdir -p -- "$DATA_DIR"
+chmod 700 "$DATA_DIR"
+staging="$(mktemp -d "$DATA_DIR/.restore.XXXXXX")"
+cleanup() {
+    rm -f -- "$staging/protection.db" "$staging/protection.db-journal" \
+        "$staging/replacement.db" "$staging/replacement.db-wal" "$staging/replacement.db-shm"
+    rmdir -- "$staging"
+}
+trap cleanup EXIT
 if [ -f "$DB_PATH" ]; then
-    stamp="$(date +%Y%m%d-%H%M%S)"
-    protection_path="$DB_PATH.before-restore.$stamp"
-    suffix=0
-    while [ -e "$protection_path" ]; do
-        suffix=$((suffix + 1))
-        protection_path="$DB_PATH.before-restore.$stamp.$suffix"
-    done
-    if ! sqlite3 "$DB_PATH" ".backup '$protection_path'"; then
+    if ! (cd -- "$staging" && sqlite3 -batch -init /dev/null "$DB_PATH" '.backup protection.db'); then
         echo "Restore aborted: could not create a consistent protection backup" >&2
         exit 1
     fi
+    chmod 600 "$staging/protection.db"
+    protection_path="$(mktemp "$DB_PATH.before-restore.$(date +%Y%m%d-%H%M%S).XXXXXX")"
+    if ! mv -f -- "$staging/protection.db" "$protection_path"; then
+        rm -f -- "$protection_path"
+        echo "Restore aborted: could not retain the protection backup" >&2
+        exit 1
+    fi
 fi
-tmp_db="$(mktemp "$DATA_DIR/textflash.db.restore.XXXXXX")"
-trap 'rm -f "$tmp_db"' EXIT
-cp "$DB_BACKUP" "$tmp_db"
+tmp_db="$staging/replacement.db"
+cp -- "$DB_BACKUP" "$tmp_db"
+chmod 600 "$tmp_db"
 if ! validate_database "$tmp_db"; then
     echo "Restore aborted: staged database validation failed" >&2
     exit 1

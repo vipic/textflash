@@ -195,16 +195,13 @@ struct SettingsView: View {
                 subtitle: L10n.t("settings.deletionDelay.subtitle")
             ) {
                 HStack(spacing: 8) {
-                    Stepper(value: Binding(
-                        get: { min(max(settings.deletionSettleDelayPerCharacter, 0), 200) },
-                        set: { settings.deletionSettleDelayPerCharacter = $0 }
-                    ), in: 0...200, step: 5) {
+                    Stepper(value: $settings.deletionSettleDelayPerCharacter, in: DeletionDelay.allowedRange, step: 5) {
                         Text(L10n.f("settings.deletionDelay.value", settings.deletionSettleDelayPerCharacter.formatted()))
                             .monospacedDigit()
                     }
                     .accessibilityLabel(L10n.t("settings.deletionDelay.title"))
-                    Button(L10n.t("settings.deletionDelay.reset")) { settings.deletionSettleDelayPerCharacter = 20 }
-                        .disabled(settings.deletionSettleDelayPerCharacter == 20)
+                    Button(L10n.t("settings.deletionDelay.reset")) { settings.deletionSettleDelayPerCharacter = DeletionDelay.defaultValue }
+                        .disabled(settings.deletionSettleDelayPerCharacter == DeletionDelay.defaultValue)
                 }
             }
         } label: {

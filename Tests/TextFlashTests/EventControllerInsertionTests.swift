@@ -2,6 +2,27 @@ import CoreGraphics
 import Testing
 @testable import TextFlash
 
+@Test(arguments: ["AXTextField", "AXTextArea"])
+func injectionAllowsRecognizedNonsecureTextRoles(_ role: String) {
+    let missingOptional = EventController.AXProtection(result: .attributeUnsupported, indicatesSecure: nil)
+    let absentOptional = EventController.AXProtection(result: .noValue, indicatesSecure: nil)
+    #expect(EventController.permitsInjection(role: role, secureInput: false, attribute: missingOptional, subrole: absentOptional))
+}
+
+@Test func injectionRejectsSecureOrUnverifiableFocus() {
+    let clear = EventController.AXProtection(result: .success, indicatesSecure: false)
+    let secure = EventController.AXProtection(result: .success, indicatesSecure: true)
+    let failure = EventController.AXProtection(result: .cannotComplete, indicatesSecure: nil)
+    let malformed = EventController.AXProtection(result: .success, indicatesSecure: nil)
+    #expect(!EventController.permitsInjection(role: nil, secureInput: false, attribute: clear, subrole: clear))
+    #expect(!EventController.permitsInjection(role: "AXWebArea", secureInput: false, attribute: clear, subrole: clear))
+    #expect(!EventController.permitsInjection(role: "AXTextField", secureInput: true, attribute: clear, subrole: clear))
+    #expect(!EventController.permitsInjection(role: "AXTextField", secureInput: false, attribute: secure, subrole: clear))
+    #expect(!EventController.permitsInjection(role: "AXTextField", secureInput: false, attribute: clear, subrole: secure))
+    #expect(!EventController.permitsInjection(role: "AXTextField", secureInput: false, attribute: failure, subrole: clear))
+    #expect(!EventController.permitsInjection(role: "AXTextField", secureInput: false, attribute: clear, subrole: malformed))
+}
+
 // MARK: - AX 写入结果快照
 // 覆盖“AX 返回成功但内容未落地”的判定逻辑，避免误判导致重复写入。
 

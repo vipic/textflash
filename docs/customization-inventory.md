@@ -13,7 +13,7 @@
 | `UI/MenuBarManager.swift` | 状态栏图标资源名 `MenuBarIcon` / `MenuBarIconDev`，缺失时退化为绘制字母 “T” | 新增图标需同时更新这两个名字或保持回退可用 |
 | `Utils/AppResourceBundle.swift` | 资源包名写死 `TextFlash_TextFlash.bundle`，按 `Contents/Resources`、`.app` 根目录顺序查找 | SwiftPM 产物改名会破坏打包后的资源定位 |
 | `Utils/UpdateChecker.swift` | 更新源写死 GitHub 仓库 `vipic/textflash`，只取第一个 `.dmg` 资产 | 换仓库或改用其他分发方式需改代码 |
-| `Utils/UpdateInstallScriptBuilder.swift` | 安装脚本写死 bundle id `com.nekutai.textflash`，并在 designated requirement 不一致时只放行双方 Authority 均为 `Nekutai` 的证书轮换 | 更换作者证书名称后需同步修改，否则自动更新会被拒绝 |
+| `Utils/UpdateInstallScriptBuilder.swift` | 安装脚本写死 bundle id `com.nekutai.textflash`，并要求当前与候选 App 的 designated requirement 一致 | 证书轮换造成 requirement 变化时不能自动更新，需从正式发布页手动下载核验 |
 | `Utils/AppVersionInfo.swift` | 生成值 `0.0.0-dev` 视为占位，显示回退到 bundle 版本，再回退 `0.1.0` | 占位字符串变更会影响 `MenuBarManager`、`UpdateChecker` 的开发版判定 |
 | `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh`、`ExpansionSuccess.wav` | 调整资源或最低系统版本要同步脚本与验收 |
 
@@ -39,6 +39,6 @@
 
 - 禁止依赖个人本机路径（如 `~/Documents/...`）做自动迁移或自动导入；JSON 数据一律走管理窗口或 CLI 手动导入/导出。
 - 数据库目录固定 `~/Library/Application Support/TextFlash`；恢复脚本支持 `TEXTFLASH_DATA_DIR` 覆盖，仅用于隔离测试。
-- 备份脚本默认输出 `~/Backups/TextFlash/<时间戳>/`，可通过第一个参数覆盖；内容为 `textflash.db`、`preferences.plist`、`manifest.txt`。
+- 备份脚本默认输出 `~/Backups/TextFlash/<时间戳>.<随机后缀>/`，可通过第一个参数覆盖；内容为 `textflash.db`、`preferences.plist`、`manifest.txt`。
 - 开发版固定部署到 `~/Applications/TextFlash Dev.app`，与正式版并存。
 - 发布与更新诊断只写应用专属数据目录（`~/Library/Application Support/TextFlash`）或系统临时目录下的短生命周期文件，不使用固定的世界可写路径。

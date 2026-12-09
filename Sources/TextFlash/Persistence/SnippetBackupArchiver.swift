@@ -13,7 +13,7 @@ enum SnippetBackupArchiver {
 
     @MainActor static func openDirectory() throws {
         guard let directory = backupsDirectory else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepareDirectory(directory)
         guard NSWorkspace.shared.open(directory) else { throw CocoaError(.fileReadUnknown) }
     }
 
@@ -28,7 +28,7 @@ enum SnippetBackupArchiver {
             throw SnippetImportExportError.databaseWriteFailed
         }
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepareDirectory(directory)
 
         guard database.initializationError == nil else {
             throw SnippetImportExportError.databaseWriteFailed
@@ -39,16 +39,29 @@ enum SnippetBackupArchiver {
         }
         let data = try SnippetBackup.encode(groups: groups)
 
-        let stamp = Self.timestamp()
-        var url = directory.appendingPathComponent("textflash-snippets-\(stamp).json")
-        var attempt = 0
-        while fileManager.fileExists(atPath: url.path), attempt < 100 {
-            attempt += 1
-            url = directory.appendingPathComponent("textflash-snippets-\(stamp)-\(attempt).json")
+        let id = UUID().uuidString
+        let url = directory.appendingPathComponent("textflash-snippets-\(Self.timestamp())-\(id).json")
+        let staging = directory.appendingPathComponent(".\(id).tmp")
+        let handle = try PrivateStorage.createFile(staging)
+        defer { try? fileManager.removeItem(at: staging) }
+        do {
+            try handle.write(contentsOf: data)
+            try handle.close()
+        } catch {
+            try? handle.close()
+            throw error
         }
-        try data.write(to: url, options: .atomic)
+        try fileManager.moveItem(at: staging, to: url)
         prune(in: directory)
         return url
+    }
+
+    private static func prepareDirectory(_ directory: URL) throws {
+        try PrivateStorage.ensureDirectory(directory)
+        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        where url.pathExtension == "json" && url.lastPathComponent.hasPrefix("textflash-snippets-") {
+            try PrivateStorage.ensureFile(url)
+        }
     }
 
     /// 删除最旧的备份，只保留最近 `maxBackups` 份

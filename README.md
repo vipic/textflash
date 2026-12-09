@@ -28,7 +28,7 @@ TextFlash 是一款 macOS 菜单栏文本展开工具，基于 SwiftUI 和 SQLit
 
 - **缩写展开**：输入缩写后自动替换为常用文本，支持剪贴板、日期等变量。触发位置可选「任意位置」或「仅词边界」：例如 `addr` 在 `myaddr` 中仅前者会展开，在 `寄到：addr` 中两者都会展开。
 - **片段管理**：按分组维护片段，可通过 JSON 导入、导出和迁移。
-- **应用适配**：可排除指定应用；终端、Electron 等不稳定支持辅助功能写入的应用可改用 Unicode 输入，写入被静默忽略时会自动记住该应用。
+- **应用适配**：可排除指定应用；能通过辅助功能确认是普通文本框、但不稳定支持辅助功能写入的应用可改用 Unicode 输入。密码框、系统安全键盘输入开启时，以及无法确认焦点的控件，不会触发展开。
 - **完成提示音**：展开成功后播放内置提示音，可在设置中关闭。
 - **本地存储**：片段保存在本机 SQLite 数据库，不依赖云端服务。
 - **备份恢复**：提供应用内自动备份，以及可供外部自动化调用的命令行工具。
@@ -105,7 +105,7 @@ CI（GitHub Actions）与本地一致，执行 `mise run check`（脚本语法�
 
 ## 应用排除与兼容性
 
-在「设置 → 权限与排除」中，可以排除不需要文本展开的应用，也可以在「应用兼容性」中管理直接使用 Unicode 写入的应用，包括移除自动加入的条目。「高级选项」可调节退格等待时间，它对所有应用生效。设置侧栏支持按「声音」「权限」「Unicode」等关键词找到对应页面。
+在「设置 → 权限与排除」中，可以排除不需要文本展开的应用，也可以在「应用兼容性」中管理直接使用 Unicode 写入的应用，包括移除自动加入的条目。「高级选项」可调节退格等待时间（0～200 毫秒/字符，默认 20），它对所有应用生效。设置侧栏支持按「声音」「权限」「Unicode」等关键词找到对应页面。
 
 ## 命令行备份与恢复
 
@@ -113,10 +113,10 @@ CI（GitHub Actions）与本地一致，执行 `mise run check`（脚本语法�
 
 ```bash
 "/Applications/TextFlash.app/Contents/Resources/Tools/textflash-backup.sh"
-"/Applications/TextFlash.app/Contents/Resources/Tools/textflash-restore.sh" --launch "$HOME/Backups/TextFlash/20260620-120000"
+"/Applications/TextFlash.app/Contents/Resources/Tools/textflash-restore.sh" --launch "$HOME/Backups/TextFlash/20260620-120000.A1b2C3"
 ```
 
-备份内容包含片段数据库和当前版本对应的偏好设置。登录项由 macOS 管理，恢复后需要在设置里重新确认。
+备份命令会输出本次创建的目录，恢复时传入该路径。备份内容包含片段数据库和当前版本对应的偏好设置。新建的备份目录仅当前用户可读写和访问（`0700`），备份文件为 `0600`；数据仍是明文，分享或迁移时请注意保管。登录项由 macOS 管理，恢复后需要在设置里重新确认。
 恢复前会校验 SQLite 完整性与 TextFlash 表结构，并确认 TextFlash 已退出；任一步失败都会中止数据库替换。替换前会创建包含已提交 WAL 数据的唯一保护快照 `textflash.db.before-restore.<时间>`。偏好设置导入失败时会明确报告为部分恢复。
 
 ## 命令行片段与配置导入导出
@@ -138,7 +138,7 @@ CI（GitHub Actions）与本地一致，执行 `mise run check`（脚本语法�
 "/Applications/TextFlash.app/Contents/MacOS/TextFlash" --help
 ```
 
-配置字段见[命令行配置说明](docs/architecture/README.md#命令行导入导出)。`unicodeInputBundleIDs` 和 `deletionSettleDelayPerCharacter` 对应图形界面中的应用兼容性设置。辅助功能授权由 macOS 按机器管理（TCC），无法迁移，不包含在配置中。开发版可替换为 `~/Applications/TextFlash Dev.app/Contents/MacOS/TextFlash`。
+配置字段见[命令行配置说明](docs/architecture/README.md#命令行导入导出)。`unicodeInputBundleIDs` 和 `deletionSettleDelayPerCharacter` 对应图形界面中的应用兼容性设置。导入时，退格等待时间超出 0～200 毫秒/字符会拒绝整份配置。辅助功能授权由 macOS 按机器管理（TCC），无法迁移，不包含在配置中。开发版可替换为 `~/Applications/TextFlash Dev.app/Contents/MacOS/TextFlash`。
 
 ## 文档
 

@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         do {
-            let tempURL = try await UpdateChecker.shared.downloadBinary(
+            let workspace = try await UpdateChecker.shared.downloadBinary(
                 from: result.downloadURL,
                 expectedSize: result.downloadSize,
                 onProgress: { [weak hostingView, notes, currentVersion, latestVersion, weak window] progress in
@@ -535,10 +535,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
 
             guard !Task.isCancelled, window.isVisible || window.isMiniaturized else {
-                try? FileManager.default.removeItem(at: tempURL)
+                workspace.discard()
                 return
             }
-            try UpdateChecker.shared.applyUpdate(dmgAt: tempURL, expectedVersion: result.latestVersion)
+            try UpdateChecker.shared.applyUpdate(in: workspace, expectedVersion: result.latestVersion)
         } catch {
             hostingView.rootView = UpdateView(
                 state: .error(error.localizedDescription),

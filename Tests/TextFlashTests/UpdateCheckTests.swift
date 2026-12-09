@@ -42,6 +42,25 @@ private final class AvailableUpdateProtocol: URLProtocol {
     #expect(restarted.hasAvailableUpdate)
 }
 
+@Test func updateAttemptsUseSeparatePrivateWorkspaces() throws {
+    let first = try UpdateWorkspace()
+    defer { first.discard() }
+    let second = try UpdateWorkspace()
+    defer { second.discard() }
+    #expect(first.directory != second.directory)
+    let handle = try PrivateStorage.createFile(first.dmg)
+    try handle.close()
+    try first.writeInstaller()
+    let files = FileManager.default
+    #expect(try files.attributesOfItem(atPath: first.directory.path)[.posixPermissions] as? Int == 0o700)
+    for url in [first.dmg, first.installer] {
+        #expect(try files.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
+    }
+    first.discard()
+    #expect(!files.fileExists(atPath: first.directory.path))
+    #expect(files.fileExists(atPath: second.directory.path))
+}
+
 @Test func startupCheckRespectsIntervalButManualCheckReportsOffline() async throws {
     let suite = "TextFlashTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))

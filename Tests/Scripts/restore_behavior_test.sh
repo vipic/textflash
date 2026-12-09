@@ -57,8 +57,8 @@ fi
 [ "$(sqlite3 "$data/textflash.db" 'SELECT name FROM groups;')" = original ]
 
 # 崩溃遗留 WAL 中已提交的数据必须进入保护性快照。
-data="$TEST_ROOT/wal-data"
-backup="$TEST_ROOT/wal-backup"
+data="$TEST_ROOT/wal-data's path"
+backup="$TEST_ROOT/wal-backup's path"
 mkdir -p "$data" "$backup"
 make_database "$data/textflash.db" before-wal
 make_database "$backup/textflash.db" replacement
@@ -76,6 +76,9 @@ protection="$(find "$data" -name 'textflash.db.before-restore.*' -print -quit)"
 [ -n "$protection" ]
 [ "$(sqlite3 "$protection" 'SELECT name FROM groups;')" = committed-in-wal ]
 [ "$(sqlite3 "$data/textflash.db" 'SELECT name FROM groups;')" = replacement ]
+[ "$(stat -f '%Lp' "$data")" = 700 ]
+[ "$(stat -f '%Lp' "$data/textflash.db")" = 600 ]
+[ "$(stat -f '%Lp' "$protection")" = 600 ]
 
 # 偏好导入失败必须非零退出并准确说明数据库已恢复。
 printf '#!/bin/sh\nexit 1\n' > "$TEST_ROOT/bin/defaults"

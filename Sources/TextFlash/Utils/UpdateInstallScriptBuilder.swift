@@ -18,21 +18,19 @@ enum UpdateInstallScriptBuilder {
         LOG="$UPDATE_DIR/update.log"
         ERROR_FILE="$UPDATE_DIR/update_error.txt"
         umask 077
+        cleanup() {
+            if [ -n "${VOLUME:-}" ] && [ -d "$VOLUME" ]; then
+                hdiutil detach "$VOLUME" -quiet || true
+            fi
+            rm -f -- "$DMG" "$0" || true
+            rmdir -- "$(dirname "$DMG")" 2>/dev/null || true
+        }
+        trap cleanup EXIT
         mkdir -p "$UPDATE_DIR"
         rm -f "$LOG"
         exec >> "$LOG" 2>&1
         echo "TextFlash update started at $(date)"
         echo "Expected version: $EXPECTED_VERSION"
-        echo "Waiting for current process to exit: $CURRENT_PID"
-        for _ in $(seq 1 100); do
-            if ! kill -0 "$CURRENT_PID" 2>/dev/null; then
-                break
-            fi
-            sleep 0.1
-        done
-        if kill -0 "$CURRENT_PID" 2>/dev/null; then
-            echo "旧进程仍未退出，继续尝试安装"
-        fi
         TARGET_PARENT=$(dirname "$TARGET")
         TARGET_NAME=$(basename "$TARGET")
         echo "Target app: $TARGET_NAME"
@@ -42,12 +40,18 @@ enum UpdateInstallScriptBuilder {
         fail_update() {
             echo "❌ $1" >&2
             printf "%s\\n" "$1" > "$ERROR_FILE"
-            if [ -n "${VOLUME:-}" ] && [ -d "$VOLUME" ]; then
-                hdiutil detach "$VOLUME" -quiet || true
-            fi
-            open "$TARGET"
+            if [ "${2:-}" != no-relaunch ]; then open "$TARGET"; fi
             exit 1
         }
+
+        echo "Waiting for current process to exit: $CURRENT_PID"
+        for _ in $(seq 1 100); do
+            if ! kill -0 "$CURRENT_PID" 2>/dev/null; then break; fi
+            sleep 0.1
+        done
+        if kill -0 "$CURRENT_PID" 2>/dev/null; then
+            fail_update "旧进程未在预期时间内退出，已取消安装" no-relaunch
+        fi
 
         echo "Mounting DMG..."
         if ! MOUNT_OUTPUT=$(hdiutil attach -noverify -noautoopen -nobrowse "$DMG" 2>&1); then
@@ -72,32 +76,35 @@ enum UpdateInstallScriptBuilder {
         if ! /usr/bin/codesign --verify --deep --strict "$CANDIDATE" 2>/dev/null; then
             fail_update "更新包签名校验失败"
         fi
-        CANDIDATE_SIGNATURE=$(/usr/bin/codesign -dv "$CANDIDATE" 2>&1 || true)
+        if ! CANDIDATE_SIGNATURE=$(/usr/bin/codesign -dv "$CANDIDATE" 2>&1); then
+            fail_update "无法读取更新包签名"
+        fi
         if echo "$CANDIDATE_SIGNATURE" | grep -q "Signature=adhoc"; then
             fail_update "更新包使用 ad-hoc 签名，拒绝自动更新"
         fi
 
-        # 直接比较 designated requirement 字符串。
-        # 勿把 requirement 塞进 codesign -R 参数：其中含引号，shell 展开后会破坏语法，
-        # 导致同证书更新也被误判为不匹配。
-        CURRENT_REQ=$(/usr/bin/codesign -dr - "$TARGET" 2>&1 | sed -n 's/^.*designated => //p')
-        if [ -z "$CURRENT_REQ" ]; then
-            echo "⚠️  无法读取当前 App 签名要求，跳过签名身份连续性校验" >&2
-        else
-            CANDIDATE_REQ=$(/usr/bin/codesign -dr - "$CANDIDATE" 2>&1 | sed -n 's/^.*designated => //p')
-            if [ "$CANDIDATE_REQ" != "$CURRENT_REQ" ]; then
-                # -dvv 才会输出 Authority=；仅 -dv 在较新系统上没有该字段
-                CURRENT_AUTH=$(/usr/bin/codesign -dvv "$TARGET" 2>&1 | sed -n 's/^Authority=//p' | head -1)
-                CANDIDATE_AUTH=$(/usr/bin/codesign -dvv "$CANDIDATE" 2>&1 | sed -n 's/^Authority=//p' | head -1)
-                # 同一作者证书轮换（CN=Nekutai）时允许继续；辅助功能可能需重新授权
-                if [ -n "$CURRENT_AUTH" ] && [ "$CURRENT_AUTH" = "$CANDIDATE_AUTH" ] && [ "$CURRENT_AUTH" = "Nekutai" ]; then
-                    echo "⚠️  签名证书已轮换（同一作者身份），继续安装；辅助功能权限可能需要重新授权" >&2
-                else
-                    fail_update "更新包签名身份与当前 App 不匹配，拒绝自动更新。请手动下载：https://github.com/vipic/textflash/releases/latest"
-                fi
-            fi
+        read_requirement() {
+            local output requirement
+            output=$(/usr/bin/codesign -dr - "$1" 2>&1) || return 1
+            requirement=$(printf '%s\\n' "$output" | sed -n 's/^designated => //p')
+            [[ "$requirement" == *[![:space:]]* && "$requirement" != *$'\\n'* ]] || return 1
+            printf '%s' "$requirement"
+        }
+
+        if ! CURRENT_REQ=$(read_requirement "$TARGET"); then
+            fail_update "无法读取当前 App 的签名要求，拒绝自动更新"
+        fi
+        if ! CANDIDATE_REQ=$(read_requirement "$CANDIDATE"); then
+            fail_update "无法读取更新包的签名要求，拒绝自动更新"
+        fi
+        if [ "$CANDIDATE_REQ" != "$CURRENT_REQ" ] ||
+           ! /usr/bin/codesign --verify --strict --test-requirement="$CURRENT_REQ" "$CANDIDATE" 2>/dev/null; then
+            fail_update "更新包签名身份与当前 App 不匹配，拒绝自动更新。请手动下载：https://github.com/vipic/textflash/releases/latest"
         fi
 
+        if kill -0 "$CURRENT_PID" 2>/dev/null; then
+            fail_update "旧进程仍在运行，已取消安装" no-relaunch
+        fi
         echo "Replacing app..."
         mv "$TARGET" "$BACKUP"
         if ! cp -R "$CANDIDATE" "$TARGET"; then
@@ -116,7 +123,7 @@ enum UpdateInstallScriptBuilder {
 
         echo "Detaching DMG..."
         hdiutil detach "$VOLUME" -quiet
-        rm -f "$DMG" "$0"
+        VOLUME=
         echo "Launching updated app..."
         open "$TARGET"
         echo "TextFlash update finished at $(date)"

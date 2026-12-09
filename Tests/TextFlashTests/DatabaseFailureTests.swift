@@ -116,9 +116,26 @@ import Testing
     @Test func validEmptyDatabaseExportsNormally() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let database = DatabaseManager(testDatabasePath: directory.appendingPathComponent("empty.db").path)
-        let backup = try SnippetBackupArchiver.backupCurrentSnippets(database: database, directory: directory.appendingPathComponent("backups"))
-        #expect(FileManager.default.fileExists(atPath: backup.path))
+        let dbURL = directory.appendingPathComponent("empty.db")
+        let backups = directory.appendingPathComponent("backups")
+        let files = FileManager.default
+        try files.createDirectory(at: backups, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
+        let oldBackup = backups.appendingPathComponent("textflash-snippets-old.json")
+        try Data("{}".utf8).write(to: oldBackup)
+        try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: oldBackup.path)
+        try Data().write(to: dbURL)
+        try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dbURL.path)
+
+        let database = DatabaseManager(testDatabasePath: dbURL.path)
+        let backup = try SnippetBackupArchiver.backupCurrentSnippets(database: database, directory: backups)
+        for url in [dbURL, oldBackup, backup] {
+            #expect(try files.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
+        }
+        #expect(try files.attributesOfItem(atPath: backups.path)[.posixPermissions] as? Int == 0o700)
+        for suffix in ["-wal", "-shm"] {
+            let path = dbURL.path + suffix
+            #expect(try files.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        }
     }
 
     @Test @MainActor func undoSingleSnippetDeletionRestoresIdentityContentAndOrder() throws {

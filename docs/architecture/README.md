@@ -23,15 +23,16 @@ CGEvent tap（只订阅 keyDown）
   → 过滤 TextFlash 自身窗口、排除列表、Cmd/Ctrl 修饰键
   → EventController 维护输入缓冲，中文标点归一为英文触发符
   → SnippetMatcher（Trie）匹配最长后缀；裁剪缓冲时保留潜在缩写前的一个字符，供“仅词边界”检查
-  → VariableProcessor 展开变量，得到文本与 {cursor} 偏移
+  → 检查 Secure Event Input 和 AX 文本框角色，记录原前台进程及焦点元素
+  → 主队列展开变量，得到文本与 {cursor} 偏移
   → discardMarkedText()（清输入法组合）+ 5ms 等待
-  → 按缩写长度发送退格，等待 max(20ms, 字符数 × 每字符延迟)
+  → 按缩写长度向原进程发送退格，等待字符数 × 每字符延迟（最少 20ms，最多 10 秒）
   → 写入展开文本：优先 Accessibility，必要时（或预判不兼容）改用 Unicode 键盘事件
   → 按设置播放内置提示音（打包音效，默认开启）
   → 20ms 后按 {cursor} 偏移发送左箭头，解除 isInjecting
 ```
 
-不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；安全输入框禁止展开。
+不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；安全输入框和无法确认的控件不展开。清除输入法组合、退格、AX/Unicode 写入、延迟回退和光标移动前重新确认安全状态、前台 PID 和 AX 焦点身份；不符则取消，不向新焦点重放。
 
 ## 注入策略
 
@@ -48,7 +49,7 @@ CGEvent tap（只订阅 keyDown）
 
 自动学习只将应用的 bundle id 写入 `UserDefaults`，并广播 `.textFlashUnicodeAppsDidChange`。
 
-Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，绕过键盘布局映射，但会经过目标应用的正常按键/输入法链路，因此慢应用需要更长的删除等待。
+Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，经 `postToPid` 发送到原进程；退格和光标移动也定向投递。这样可避免键盘事件被全局投递到另一应用；系统不提供同一进程内把键盘事件与 AX 焦点原子绑定的接口。
 
 ## 模块边界
 
@@ -72,6 +73,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 
 - 路径：`~/Library/Application Support/TextFlash/textflash.db`。
 - `PRAGMA journal_mode=WAL`、`synchronous=FULL`、`foreign_keys=ON`。
+- 应用数据目录为 `0700`；打开数据库前收紧主库和现有 WAL/SHM/journal 到 `0600`。自动备份目录为 `0700`，新快照以 `0600` 暂存后发布，访问备份目录时收紧旧快照权限。数据库和备份不加密。
 - 表：`groups(id, name, sort_order)`、`snippets(id, group_id, abbreviation, expanded_text, description, sort_order, created_at, updated_at)`，`group_id` 外键级联删除。
 - 唯一索引 `idx_snippets_abbr_unique` 保证缩写全局唯一；`PRAGMA user_version=2` 迁移会把历史重复缩写重命名为 `__textflash_migration_duplicate_<rowid>_<缩写>[_n]`。
 - 初始化或迁移失败会记录 `initializationError` 并阻止后续写入；读取返回空结果时由调用方检查 `lastReadError` 并报错，不会伪装成“没有片段”。
@@ -130,7 +132,7 @@ Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更�
 - `release.sh` 注入 `Version.generated.swift`（`current`/`build`）；开发构建保留 `0.0.0-dev`/`0`。
 - `AppVersion.displayCurrent` 优先取 Info.plist 的 `CFBundleShortVersionString`，占位版本回退 `0.1.0`；`displayBuild` 在生成值为 `0` 时回退 bundle 版本。
 - 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过。发现新版本只刷新菜单栏标记，不激活应用；手动检查打开窗口且不受间隔限制，开发版跳过。仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
-- 安装：写入临时脚本并由 `nohup` 拉起，脚本等待当前进程退出 → 挂载 DMG → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、比较 designated requirement（同证书 `Nekutai` 轮换放行）→ 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
+- 安装：下载和安装脚本使用本次更新专属的私有临时目录，由 `nohup` 拉起；当前进程退出后才挂载 DMG，超时停止 → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、要求双方 designated requirement 可读且一致，并用当前 App 的 requirement 验证候选包 → 再次检查旧进程 → 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
 - 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除错误报告。仅在安装失败窗口且日志可读取时提供 Finder 定位入口。
 
 ## 必须保持的不变量
@@ -138,7 +140,7 @@ Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更�
 - 开发和正式构建都使用稳定代码签名（默认 `Nekutai`），禁止 ad-hoc 回退；TCC 授权依赖稳定代码身份。
 - Event tap source 与相关 Timer 使用 common run-loop mode，避免菜单跟踪、拖拽期间漏事件。
 - 注入事件使用 private event source 并带 `SNIP` 标记，避免自触发。
-- 安全输入框（`AXIsSecureTextField` / `AXSecureTextField`）禁止展开；TextFlash 自身窗口完全放行。
+- 只在能确认焦点是普通 `AXTextField` / `AXTextArea`、AX 安全检查未报错且系统 Secure Event Input 未开启时展开。Unicode 兼容列表不绕过这条规则；TextFlash 自身窗口完全放行。
 - 权限不足时给用户可见引导，不在启动时反复弹系统授权框。
 - 更新安装前校验 bundle id、版本与 designated requirement；替换失败必须恢复旧 App。
 - 新增按应用写死的兼容逻辑时同步更新定制化清单，并优先提供可配置入口。

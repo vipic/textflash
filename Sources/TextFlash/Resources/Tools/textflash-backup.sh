@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+umask 077
 
 usage() {
     cat <<'USAGE'
@@ -42,22 +43,35 @@ DATA_DIR="$HOME/Library/Application Support/TextFlash"
 DB_PATH="$DATA_DIR/textflash.db"
 PREFS_FALLBACK="$HOME/Library/Preferences/$BUNDLE_ID.plist"
 BACKUP_ROOT="${1:-$HOME/Backups/TextFlash}"
+case "$BACKUP_ROOT" in /*) ;; *) BACKUP_ROOT="$PWD/$BACKUP_ROOT" ;; esac
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP_DIR="$BACKUP_ROOT/$STAMP"
 
 if [ ! -f "$DB_PATH" ]; then
     echo "TextFlash database not found: $DB_PATH" >&2
     exit 1
 fi
 
-mkdir -p "$BACKUP_DIR"
-
 if ! command -v sqlite3 >/dev/null 2>&1; then
     echo "sqlite3 is required to create a consistent database backup." >&2
     exit 1
 fi
 
-sqlite3 "$DB_PATH" ".backup '$BACKUP_DIR/textflash.db'"
+mkdir -p -- "$BACKUP_ROOT"
+BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/$STAMP.XXXXXX")"
+complete=false
+cleanup() {
+    if ! $complete; then
+        rm -f -- "$BACKUP_DIR/textflash.db" "$BACKUP_DIR/textflash.db-journal" \
+            "$BACKUP_DIR/preferences.plist" "$BACKUP_DIR/manifest.txt"
+        rmdir -- "$BACKUP_DIR"
+    fi
+}
+trap cleanup EXIT
+(
+    cd -- "$BACKUP_DIR"
+    sqlite3 -batch -init /dev/null "$DB_PATH" '.backup textflash.db'
+)
+chmod 600 "$BACKUP_DIR/textflash.db"
 
 if ! defaults export "$BUNDLE_ID" "$BACKUP_DIR/preferences.plist" >/dev/null 2>&1; then
     if [ -f "$PREFS_FALLBACK" ]; then
@@ -67,6 +81,7 @@ if ! defaults export "$BUNDLE_ID" "$BACKUP_DIR/preferences.plist" >/dev/null 2>&
     fi
 fi
 
+chmod 600 "$BACKUP_DIR/preferences.plist"
 cat > "$BACKUP_DIR/manifest.txt" <<EOF
 app=TextFlash
 bundle_id=$BUNDLE_ID
@@ -75,4 +90,5 @@ database=textflash.db
 preferences=preferences.plist
 EOF
 
+complete=true
 echo "$BACKUP_DIR"
