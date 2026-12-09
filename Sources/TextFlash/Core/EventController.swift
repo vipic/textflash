@@ -5,7 +5,6 @@ import OSLog
 
 extension Notification.Name {
     static let textFlashExclusionsDidChange = Notification.Name("TextFlashExclusionsDidChange")
-    static let textFlashUnicodeAppsDidChange = Notification.Name("TextFlashUnicodeAppsDidChange")
 }
 
 // MARK: - EventController
@@ -49,11 +48,14 @@ public final class EventController {
     private var eventTap: CFMachPort?
     /// RunLoop 事件源
     private var runLoopSource: CFRunLoopSource?
-    /// 当前输入缓冲区（调试用）
-    var inputBuffer = ""
+    /// 仅供缩写匹配，不进入诊断记录。
+    private var inputBuffer = ""
+    private var bufferRoute: InputRoute?
+    private var panelProbe = PanelProbe()
     /// 是否正在运行（调试用）
     var isRunning = false
     private var injectionInProgress = false
+    private var pendingRoute: InputRoute?
     /// 是否正在注入（调试用）
     var isInjecting: Bool {
         stateLock.lock(); defer { stateLock.unlock() }
@@ -93,7 +95,6 @@ public final class EventController {
         }
         set {
             UserDefaults.standard.set(Array(newValue).sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
-            NotificationCenter.default.post(name: .textFlashUnicodeAppsDidChange, object: self)
         }
     }
 
@@ -228,7 +229,8 @@ public final class EventController {
         let userInfo = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
 
         guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
+            // 等 WindowServer 标注按键接收进程后再匹配，浮窗背后的应用不是可靠的接收者。
+            tap: .cgAnnotatedSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: eventMask,
@@ -298,24 +300,44 @@ public final class EventController {
     /// Updates the input buffer and returns true when the original keyDown event
     /// must be suppressed because TextFlash will re-inject the trigger itself.
     private func processKeyboardEvent(_ event: CGEvent) -> Bool {
-        guard !injectionInProgress else { return false }
-
-        // 本应用窗口输入时完全放行，避免全局 tap / AX 查询干扰粘贴等编辑快捷键。
-        if let frontApp = frontmostApplicationInfo(), frontApp.isTextFlash {
+        guard !IsSecureEventInputEnabled() else {
+            inputBuffer = ""
+            pendingRoute = nil
+            recordFocusCheck(.secureInput)
+            return false
+        }
+#if DEBUG
+        diagnosticKeyCount &+= 1
+#endif
+        let receiver = event.getIntegerValueField(.eventTargetUnixProcessID)
+        if injectionInProgress {
+            if pendingRoute?.accepts(receiver: receiver) != true {
+                pendingRoute = nil
+                recordFocusCheck(.deliveryCancelled)
+            } else {
+                recordFocusCheck(.injecting)
+            }
+            return false
+        }
+        guard let receiverPID = pid_t(exactly: receiver), receiverPID > 0 else {
+            inputBuffer = ""
+            recordFocusCheck(.eventTargetUnknown)
+            return false
+        }
+        guard let context = inputContext(receiver: receiverPID) else {
             inputBuffer = ""
             return false
         }
-
-        refreshLastNonTextFlashApplication()
-        guard !isFocusedApplicationExcluded() else {
+        if bufferRoute != context.route {
             inputBuffer = ""
-            return false
+            bufferRoute = context.route
         }
+        lastNonTextFlashApplication = context.application
 
         // 过滤修饰键组合（Cmd/Ctrl 快捷键不触发展开）
         let flags = event.flags
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
-            // 快捷键触发了，重置输入缓冲区
+            recordFocusCheck(.shortcut)
             inputBuffer = ""
             return false
         }
@@ -324,6 +346,7 @@ public final class EventController {
 
         // 退格键：从缓冲区移除最后一个字符
         if kc == 51 { // kVK_Delete
+            recordFocusCheck(.backspace)
             if !inputBuffer.isEmpty {
                 inputBuffer.removeLast()
             }
@@ -339,18 +362,16 @@ public final class EventController {
             unicodeString: &unicodeBuffer
         )
 
-        // 无 Unicode 字符（如功能键/方向键/输入法组合中）→ 忽略
-        guard unicodeLength > 0 else {
-            return false
-        }
-
-        // 非打印字符跳过（退格除外）
         guard unicodeLength == 1 else {
+            recordFocusCheck(.noSingleCharacter)
             return false
         }
 
         guard let scalar = UnicodeScalar(unicodeBuffer[0]) else {
             return false
+        }
+        if panelProbe.shouldProbe(route: context.route, status: context.systemStatus, now: .now()) {
+            preparePanelAccessibility(route: context.route, bundleID: context.application.bundleID)
         }
         let char = Character(scalar)
         let matchingChar = normalizedMatchingCharacter(char)
@@ -359,9 +380,10 @@ public final class EventController {
         if triggerCharacters.contains(matchingChar) {
             defer { inputBuffer = "" }
             guard let match = matcher.match(in: inputBuffer), shouldTrigger(match: match, in: inputBuffer) else {
+                recordFocusCheck(.noMatch)
                 return false
             }
-            guard let target = authorizedInjectionTarget() else { return false }
+            guard let target = authorizedInjectionTarget(context, menuCheck: .prefix(match.abbreviation.utf16.count)) else { return false }
             inject(
                 target: target,
                 expansion: match.expansion,
@@ -374,12 +396,13 @@ public final class EventController {
         // 非触发字符 → 一律加入 buffer，Trie 检查即时匹配
         inputBuffer.append(matchingChar)
         guard let match = matcher.match(in: inputBuffer), shouldTrigger(match: match, in: inputBuffer) else {
+            recordFocusCheck(.noMatch)
             inputBuffer = matcher.trimKeepingBoundaryContext(inputBuffer)
             return false
         }
 
         // 即时触发时拦截最后一个按键，只删除已经进入目标应用的前缀。
-        guard let target = authorizedInjectionTarget() else {
+        guard let target = authorizedInjectionTarget(context, menuCheck: .prefix(match.abbreviation.dropLast().utf16.count)) else {
             inputBuffer = ""
             return false
         }
@@ -414,18 +437,23 @@ public final class EventController {
     /// 6. 失败时回退到 Unicode 事件注入
     /// 7. 移动光标到 {cursor} 位置
     private struct InjectionTarget {
-        let pid: pid_t
+        let route: InputRoute
+        var pid: pid_t { route.targetPID }
         let bundleID: String
-        let element: AXUIElement
+        let element: AXUIElement?
+        let windowOnly: Bool
+        var menuPrefixLength: Int?
     }
 
     private func inject(target: InjectionTarget, expansion: String, triggerChar: Character?, deletionCount: Int) {
         injectionInProgress = true
+        pendingRoute = target.route
+        recordFocusCheck(.matched)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             // 变量处理、输入法操作和事件投递均不在 event tap 回调执行。
             let (processedText, cursorOffset) = VariableProcessor().process(text: expansion)
-            guard self.canContinueInjection(to: target) else { return self.endInjection() }
+            guard self.canContinueInjection(to: target, beforeDeletion: true) else { return self.endInjection() }
             NSTextInputContext.current?.discardMarkedText()
             self.scheduleReplacement(target: target, text: processedText, triggerChar: triggerChar,
                                      cursorOffset: cursorOffset, deletionCount: deletionCount)
@@ -433,28 +461,38 @@ public final class EventController {
     }
 
     private func scheduleReplacement(target: InjectionTarget, text: String, triggerChar: Character?, cursorOffset: Int, deletionCount: Int) {
+        // 在原缩写仍可见时准备内容、读取配置并检查 WebView，缩短退格后的空白。
+        let insertionText = text + (triggerChar.map(String.init) ?? "")
+        let cursorBack = cursorOffset >= 0 ? text.count + (triggerChar == nil ? 0 : 1) - cursorOffset : 0
+        let configuredDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
+        let wait = DeletionDelay.settleMilliseconds(backspaceCount: deletionCount, configuredDelay: configuredDelay)
+        let axTarget: AXUIElement?
+        if !target.windowOnly, let element = target.element, !unicodeBundleIDs.contains(target.bundleID),
+           !isElementInWebView(element) {
+            axTarget = element
+        } else {
+            axTarget = nil
+        }
+
         // 等待输入法清除组合缓冲后，重新确认原目标再发送退格。
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(5)) { [weak self] in
             guard let self else { return }
-            guard self.canContinueInjection(to: target) else { return self.endInjection() }
+            guard self.canContinueInjection(to: target, beforeDeletion: true) else { return self.endInjection() }
+            if deletionCount > 0 { self.recordFocusCheck(.deleting) }
             for _ in 0..<deletionCount {
                 self.postKeyEvent(keyCode: 51, keyDown: true, to: target.pid)  // kVK_Delete
                 self.postKeyEvent(keyCode: 51, keyDown: false, to: target.pid)
             }
 
-            // 等待慢应用处理退格；即使配置来自旧版或外部写入，延迟也必须有界。
-            let configuredDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
-            let wait = DeletionDelay.settleMilliseconds(backspaceCount: deletionCount, configuredDelay: configuredDelay)
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(wait)) { [weak self] in
                 guard let self else { return }
-                guard self.canContinueInjection(to: target) else { return self.endInjection() }
-                let insertionText = text + (triggerChar.map(String.init) ?? "")
-                let cursorBack = cursorOffset >= 0 ? text.count + (triggerChar == nil ? 0 : 1) - cursorOffset : 0
-                if self.unicodeBundleIDs.contains(target.bundleID) || self.isElementInWebView(target.element) {
+                self.recordFocusCheck(.writing)
+                if let element = axTarget {
+                    guard self.canContinueInjection(to: target) else { return self.endInjection() }
+                    self.insertWithAccessibilityFallback(insertionText, target: target, element: element, cursorBack: cursorBack)
+                } else {
                     guard self.postUnicodeString(insertionText, to: target) else { return self.endInjection() }
                     self.finishInjection(target: target, cursorBack: cursorBack)
-                } else {
-                    self.insertWithAccessibilityFallback(insertionText, target: target, cursorBack: cursorBack)
                 }
             }
         }
@@ -463,6 +501,7 @@ public final class EventController {
     private func endInjection() {
         stateLock.lock(); defer { stateLock.unlock() }
         injectionInProgress = false
+        pendingRoute = nil
     }
 
     /// 发送一个按键事件（使用 privateState 源以避免自触发）
@@ -476,26 +515,33 @@ public final class EventController {
     /// 优先通过 Accessibility 写入展开文本；AX 返回成功并不代表内容真的落地，
     /// 部分应用（Electron / 自绘输入框等）会静默忽略写入。
     /// 写入前后对比可观测快照，必要时延迟复查，确认失败后回退 Unicode 并记住该应用。
-    private func insertWithAccessibilityFallback(_ text: String, target: InjectionTarget, cursorBack: Int) {
+    private func insertWithAccessibilityFallback(_ text: String, target: InjectionTarget, element: AXUIElement, cursorBack: Int) {
         guard !text.isEmpty else { return finishInjection(target: target, cursorBack: cursorBack) }
-        let snapshotBefore = axInsertionSnapshot(of: target.element)
+        let snapshotBefore = axInsertionSnapshot(of: element)
+        // 没有可观测的写入结果时直接投递一次，避免 AX 静默失败或重复补写。
+        guard snapshotBefore.isObservable else {
+            guard postUnicodeString(text, to: target) else { return endInjection() }
+            return finishInjection(target: target, cursorBack: cursorBack)
+        }
         guard canContinueInjection(to: target) else { return endInjection() }
-        guard AXUIElementSetAttributeValue(target.element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
+        guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
             guard postUnicodeString(text, to: target) else { return endInjection() }
             return finishInjection(target: target, cursorBack: cursorBack)
         }
 
-        // 不可观测或已落地时不补写，避免重复。
-        if !snapshotBefore.isObservable || axInsertionSnapshot(of: target.element).confirmsChange(from: snapshotBefore) {
+        if axInsertionSnapshot(of: element).confirmsChange(from: snapshotBefore) {
+            recordDelivery(.axSnapshotChanged)
             return finishInjection(target: target, cursorBack: cursorBack)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Self.silentInsertionRecheckDelay)) { [weak self] in
             guard let self else { return }
             guard self.canContinueInjection(to: target) else { return self.endInjection() }
-            if !self.axInsertionSnapshot(of: target.element).confirmsChange(from: snapshotBefore) {
+            if !self.axInsertionSnapshot(of: element).confirmsChange(from: snapshotBefore) {
                 guard self.postUnicodeString(text, to: target) else { return self.endInjection() }
                 self.rememberUnicodeApplication(afterSilentAXFailureFor: target.bundleID)
+            } else {
+                self.recordDelivery(.axSnapshotChanged)
             }
             self.finishInjection(target: target, cursorBack: cursorBack)
         }
@@ -628,6 +674,7 @@ public final class EventController {
         guard canContinueInjection(to: target) else { return false }
         down.postToPid(target.pid)
         up.postToPid(target.pid)
+        recordDelivery(.unicodePosted)
         return true
     }
 
@@ -656,19 +703,427 @@ public final class EventController {
         }
     }
 
-    static func permitsInjection(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
-        guard !secureInput, attribute == .clear, subrole == .clear else { return false }
-        return role == kAXTextFieldRole as String || role == kAXTextAreaRole as String
+    private enum FocusCheck: String {
+        case eventTargetUnknown, receiverPanel, panelTargetMismatch, deliveryCancelled
+        case panelAXRequested, panelAXEnabled, panelAXUnavailable, panelAXFailed
+        case menuCaretConfirmed, menuSelectionUnavailable, menuCaretMismatch, menuNotEditable, menuWindowMismatch
+        case panelFocusProxy, panelSearchTimeout, panelBranchSkipped, panelWindowMissing, panelSearchLimit, panelFieldMissing, panelFieldFound, panelSearchFailed
+        case matched, deleting, writing
+        case selfApp, shortcut, backspace, injecting, allowedPanel, panelUnconfirmed
+        case noMatch, noSingleCharacter, secureInput, noForegroundApp, excludedApp, noAXApplication, noAXElement, pidMismatch
+        case secureField, unknownSecureAttribute, unknownSubrole, noRole, unsupportedRole
+        case focusChanged, allowed, allowedDirectLookup, allowedNoAXFocus, allowedAXWindow
     }
 
-    private func authorizedInjectionTarget() -> InjectionTarget? {
-        guard !IsSecureEventInputEnabled(),
-              let frontmost = NSWorkspace.shared.frontmostApplication,
-              let application = FocusedApplicationInfo(runningApp: frontmost),
-              !application.isTextFlash, !excludedBundleIDs.contains(application.bundleID),
-              let element = focusedTextElement() else { return nil }
+    private static func focusRefusal(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> FocusCheck? {
+        if secureInput { return .secureInput }
+        if attribute == .secure || subrole == .secure { return .secureField }
+        if attribute == .unknown { return .unknownSecureAttribute }
+        if subrole == .unknown { return .unknownSubrole }
+        guard let role else { return .noRole }
+        guard role == kAXTextFieldRole as String || role == kAXTextAreaRole as String else { return .unsupportedRole }
+        return nil
+    }
+
+    static func permitsInjection(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
+        focusRefusal(role: role, secureInput: secureInput, attribute: attribute, subrole: subrole) == nil
+    }
+
+    // 自绘编辑区可能只暴露标准窗口。仅用窗口校验焦点，不能对它写 AXSelectedText。
+    static func permitsWindowInjection(role: String?, subrole: String?,
+                                       secureInput: Bool, attribute: AXProtection) -> Bool {
+        role == kAXWindowRole as String
+            && subrole == kAXStandardWindowSubrole as String && !secureInput && attribute == .clear
+    }
+
+    struct InputRoute: Equatable {
+        let frontPID: pid_t
+        let targetPID: pid_t
+        var isPanel: Bool { frontPID != targetPID }
+
+        func accepts(receiver: Int64) -> Bool {
+            frontPID > 0 && targetPID > 0 && receiver == Int64(targetPID)
+        }
+
+        // 目标只取自已标注的按键。AX 可以指向接收者或浮窗背后的前台，不能另选第三个进程。
+        func acceptsOwner(_ owner: pid_t) -> Bool {
+            frontPID > 0 && targetPID > 0 && (owner == targetPID || owner == frontPID)
+        }
+
+        func permitsPanel(systemStatus: AXError, elementMatches: Bool, focused: Bool,
+                          ownerIsFront: Bool = false) -> Bool {
+            isPanel && targetPID > 0 && frontPID > 0 &&
+                ((systemStatus == .success && (ownerIsFront ? focused : elementMatches)) ||
+                 (systemStatus == .noValue && focused))
+        }
+    }
+
+    struct PanelProbe {
+        private var lastPID: pid_t?
+        private var retryAfter = DispatchTime(uptimeNanoseconds: 0)
+
+        mutating func shouldProbe(route: InputRoute, status: AXError, now: DispatchTime) -> Bool {
+            guard route.isPanel, status == .noValue, route.targetPID > 0,
+                  lastPID != route.targetPID || now >= retryAfter else { return false }
+            lastPID = route.targetPID
+            retryAfter = now + .seconds(5)
+            return true
+        }
+    }
+
+    // 部分应用按需生成辅助功能树。请求在 tap 外执行，不重放触发过的缩写。
+    private func preparePanelAccessibility(route: InputRoute, bundleID: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let active = self.isRunning && self.bufferRoute == route && !self.injectionInProgress
+            self.stateLock.unlock()
+            guard active, !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == route.frontPID,
+                  NSRunningApplication(processIdentifier: route.targetPID)?.bundleIdentifier == bundleID,
+                  !self.excludedBundleIDs.contains(bundleID) else { return }
+            let app = AXUIElementCreateApplication(route.targetPID)
+            let attribute = "AXManualAccessibility" as CFString
+            guard AXUIElementSetMessagingTimeout(app, 0.05) == .success else {
+                self.recordFocusCheck(.panelAXFailed)
+                return
+            }
+            var value: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(app, attribute, &value)
+            guard status == .success, let value, CFGetTypeID(value) == CFBooleanGetTypeID(),
+                  let enabled = value as? Bool else {
+                self.recordFocusCheck(.panelAXUnavailable, directFocusStatus: status)
+                return
+            }
+            if enabled { self.recordFocusCheck(.panelAXEnabled); return }
+            var writable = DarwinBoolean(false)
+            let access = AXUIElementIsAttributeSettable(app, attribute, &writable)
+            guard access == .success, writable.boolValue else {
+                self.recordFocusCheck(.panelAXUnavailable, directFocusStatus: access)
+                return
+            }
+            guard !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == route.frontPID else { return }
+            let result = AXUIElementSetAttributeValue(app, attribute, kCFBooleanTrue)
+            self.recordFocusCheck(result == .success ? .panelAXRequested : .panelAXFailed, directFocusStatus: result)
+        }
+    }
+
+    private struct InputContext {
+        let route: InputRoute
+        let application: FocusedApplicationInfo
+        let systemElement: AXUIElement?
+        let systemStatus: AXError
+        let ownerIsFront: Bool
+    }
+
+    // 非激活浮窗可以拥有键盘焦点，而 NSWorkspace 仍报告背后的应用。
+    private func inputContext(receiver: pid_t) -> InputContext? {
+        guard let front = NSWorkspace.shared.frontmostApplication else {
+            recordFocusCheck(.noForegroundApp)
+            return nil
+        }
+        let system = AXUIElementCreateSystemWide()
+        let (element, status) = axElementAttribute(system, kAXFocusedUIElementAttribute as CFString)
+        let route = InputRoute(frontPID: front.processIdentifier, targetPID: receiver)
+        var owner = element
+        if owner == nil {
+            let (app, appStatus) = axElementAttribute(system, kAXFocusedApplicationAttribute as CFString)
+            if route.isPanel && appStatus != .success && appStatus != .noValue {
+                recordFocusCheck(.panelUnconfirmed, systemFocusStatus: appStatus)
+                return nil
+            }
+            owner = app
+        }
+        var ownerPID = route.frontPID
+        if let owner {
+            guard AXUIElementGetPid(owner, &ownerPID) == .success, ownerPID > 0 else {
+                recordFocusCheck(.pidMismatch)
+                return nil
+            }
+        }
+        guard route.acceptsOwner(ownerPID) else {
+            recordFocusCheck(.panelTargetMismatch)
+            return nil
+        }
+        guard let running = route.isPanel ? NSRunningApplication(processIdentifier: receiver) : front,
+              let application = FocusedApplicationInfo(runningApp: running) else {
+            recordFocusCheck(.noForegroundApp)
+            return nil
+        }
+        guard !application.isTextFlash else { recordFocusCheck(.selfApp); return nil }
+        guard !excludedBundleIDs.contains(application.bundleID) else { recordFocusCheck(.excludedApp); return nil }
+        let ownerIsFront = ownerPID == route.frontPID
+        if route.isPanel && ownerIsFront {
+            recordFocusCheck(.receiverPanel, systemFocusStatus: status)
+        }
+        return InputContext(route: route, application: application, systemElement: element,
+                            systemStatus: status, ownerIsFront: ownerIsFront)
+    }
+
+    static func panelWindow<Window>(focused: Window?, status: AXError, candidates: [Window]) -> Window? {
+        if status == .success { return focused }
+        guard status == .noValue || status == .attributeUnsupported, candidates.count == 1 else { return nil }
+        return candidates.first
+    }
+
+    // 空数组没有第 0 项。仅在范围错误时查询子项数，正常路径不增加 AX 调用。
+    static func readPanelChildren(limit: Int, read: (Int) -> AXError, count: (inout Int) -> AXError) -> AXError {
+        guard limit > 0 else { return .noValue }
+        let result = read(limit)
+        guard result == .illegalArgument else { return result }
+        var available = 0
+        let status = count(&available)
+        guard status == .success else { return status }
+        guard available > 0 else { return .noValue }
+        return read(min(available, limit))
+    }
+
+    static func isSearchControl(role: String?) -> Bool {
+        role == kAXComboBoxRole as String || role == kAXSearchFieldSubrole as String
+    }
+
+    static func permitsSearchControl(role: String?, focused: Bool, selectionWritable: Bool,
+                                     secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
+        isSearchControl(role: role) && focused && selectionWritable &&
+            !secureInput && attribute == .clear && subrole == .clear
+    }
+
+    private func hasWritableSelection(_ element: AXUIElement) -> Bool {
+        var writable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &writable) == .success
+            && writable.boolValue
+    }
+
+    private func isAXFocused(_ element: AXUIElement) -> Bool {
+        var focused: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXFocusedAttribute as CFString, &focused) == .success
+            && (focused as? Bool) == true
+    }
+
+    static func canSearchWindow(isPanel: Bool, role: String?) -> Bool {
+        isPanel || role == kAXMenuItemRole as String
+    }
+
+    static func skipResultBranch(_ role: String) -> Bool {
+        [kAXTableRole, kAXListRole, kAXOutlineRole, kAXMenuRole, kAXMenuItemRole].contains(role)
+    }
+
+    // 让网页辅助功能树直接返回文本控件，避免大量搜索结果占满队列。
+    private func webTextFields(_ root: AXUIElement) -> [AXUIElement] {
+        let predicate: [String: Any] = [
+            NSAccessibilitySearchIdentifiersKey: ["AXTextFieldSearchKey"],
+            NSAccessibilitySearchResultsLimitKey: 4,
+            NSAccessibilitySearchDirectionKey: NSAccessibilitySearchDirectionNext
+        ]
+        var value: CFTypeRef?
+        let result = AXUIElementCopyParameterizedAttributeValue(
+            root, "AXUIElementsForSearchPredicate" as CFString, predicate as CFDictionary, &value
+        )
+        guard result == .success, let fields = value as? [AXUIElement] else {
+            if result != .parameterizedAttributeUnsupported && result != .noValue {
+                recordFocusCheck(.panelBranchSkipped, role: "AXWebArea", directFocusStatus: result)
+            }
+            return []
+        }
+        return Array(fields.prefix(4))
+    }
+
+    private enum MenuCheck {
+        case prefix(Int)
+        case recheck(AXUIElement?)
+    }
+
+    static func matchesMenuCaret(snapshot: AXInsertionSnapshot, prefixLength: Int) -> Bool {
+        guard prefixLength > 0, let range = snapshot.selectedRange else { return false }
+        return range.length == 0 && range.location == prefixLength && snapshot.characterCount == prefixLength
+    }
+
+    // 仅在缩写匹配后查找同一窗口的输入框。限制远程查询时间和节点数，不读标题、正文或选区。
+    private func focusedPanelField(_ app: AXUIElement, route: InputRoute, requiredWindow: AXUIElement? = nil,
+                                   menuCheck: MenuCheck? = nil) -> AXUIElement? {
+        let deadline = DispatchTime.now() + .milliseconds(15)
+        let limit = 20
+        guard AXUIElementSetMessagingTimeout(app, 0.005) == .success else {
+            recordFocusCheck(.panelSearchFailed)
+            return nil
+        }
+        let (focusedWindow, status) = axElementAttribute(app, kAXFocusedWindowAttribute as CFString)
+        // 未激活应用可能不报告焦点窗口。只接受唯一窗口，不按标题或顺序猜测。
+        var windows: CFArray?
+        var listStatus: AXError?
+        if status == .noValue || status == .attributeUnsupported {
+            listStatus = AXUIElementCopyAttributeValues(app, kAXWindowsAttribute as CFString, 0, 2, &windows)
+        }
+        let candidates = listStatus == .success ? (windows as? [AXUIElement] ?? []) : []
+        guard let window = Self.panelWindow(focused: focusedWindow, status: status, candidates: candidates) else {
+            recordFocusCheck(.panelWindowMissing, systemFocusStatus: status, directFocusStatus: listStatus)
+            return nil
+        }
+
+        if let requiredWindow, requiredWindow != window {
+            recordFocusCheck(.focusChanged)
+            return nil
+        }
+        var queue = [window]
+        var index = 0
+        var textFields = 0
+        var webAreas = 0
+        var menuField: AXUIElement?
+        while index < queue.count {
+            let timedOut = DispatchTime.now() >= deadline
+            guard !timedOut, index < limit else {
+                recordFocusCheck(timedOut ? .panelSearchTimeout : .panelSearchLimit,
+                                 searchCounts: (index, textFields, webAreas))
+                return nil
+            }
+            let node = queue[index]
+            index += 1
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(node, &owner) == .success, owner == route.targetPID,
+                  AXUIElementSetMessagingTimeout(node, 0.005) == .success else {
+                recordFocusCheck(.panelSearchFailed)
+                return nil
+            }
+            guard let role = axStringAttribute(node, kAXRoleAttribute as CFString) else {
+                recordFocusCheck(.panelSearchFailed)
+                return nil
+            }
+            if role == "AXWebArea" {
+                webAreas += 1
+                let fields = webTextFields(node).filter { !queue.prefix(index).contains($0) }
+                if !fields.isEmpty {
+                    queue = Array(queue.prefix(index)) + fields + queue.dropFirst(index).filter { !fields.contains($0) }
+                    continue
+                }
+            }
+            let standardText = role == kAXTextFieldRole as String || role == kAXTextAreaRole as String
+            if standardText || Self.isSearchControl(role: role) {
+                textFields += 1
+                if isAXFocused(node) && (standardText || hasWritableSelection(node)) {
+                    // 查找用的短超时不能影响后续安全检查和文本写入。
+                    guard AXUIElementSetMessagingTimeout(node, 0) == .success else {
+                        recordFocusCheck(.panelSearchFailed)
+                        return nil
+                    }
+                    recordFocusCheck(.panelFieldFound, role: role)
+                    return node
+                }
+                if menuCheck != nil { menuField = node }
+                if standardText { continue }
+            }
+            // 不遍历结果列表，也不向应用索取无界的子元素数组。
+            if Self.skipResultBranch(role) { continue }
+            if queue.count > limit { continue }
+            let attribute = kAXChildrenAttribute as CFString
+            let remaining = limit + 1 - queue.count
+            var children: CFArray?
+            let result = Self.readPanelChildren(limit: remaining, read: { amount in
+                AXUIElementCopyAttributeValues(node, attribute, 0, amount, &children)
+            }, count: { count in
+                AXUIElementGetAttributeValueCount(node, attribute, &count)
+            })
+            if result == .noValue || result == .attributeUnsupported { continue }
+            if result == .illegalArgument {
+                // 只跳过无法枚举的分支，继续核实已排队的同级控件。
+                recordFocusCheck(.panelBranchSkipped, role: role, directFocusStatus: result)
+                continue
+            }
+            guard result == .success, let elements = children as? [AXUIElement] else {
+                recordFocusCheck(.panelSearchFailed, role: role, directFocusStatus: result)
+                return nil
+            }
+            // 先查页面内部，避免窗口工具栏和其他同级分支耗尽节点预算。
+            if webAreas > 0 {
+                queue.insert(contentsOf: elements.filter { !queue.contains($0) }, at: index)
+            } else {
+                queue.append(contentsOf: elements)
+            }
+        }
+        // 网页可能将当前搜索结果报告为焦点。唯一性只能筛选候选，不能单独授权。
+        if let menuCheck, let node = menuField, textFields == 1, webAreas == 1, queue.count <= limit {
+            guard axElementAttribute(node, kAXWindowAttribute as CFString).0 == window else {
+                recordFocusCheck(.menuWindowMismatch)
+                return nil
+            }
+            guard hasWritableSelection(node) else { recordFocusCheck(.menuNotEditable); return nil }
+            switch menuCheck {
+            case .prefix(let length):
+                let snapshot = axInsertionSnapshot(of: node)
+                guard Self.matchesMenuCaret(snapshot: snapshot, prefixLength: length) else {
+                    recordFocusCheck(snapshot.selectedRange == nil || snapshot.characterCount == nil
+                                     ? .menuSelectionUnavailable : .menuCaretMismatch)
+                    return nil
+                }
+                recordFocusCheck(.menuCaretConfirmed)
+            case .recheck(let original):
+                guard original == node else { recordFocusCheck(.focusChanged); return nil }
+            }
+            guard AXUIElementSetMessagingTimeout(node, 0) == .success else {
+                recordFocusCheck(.panelSearchFailed)
+                return nil
+            }
+            return node
+        }
+        recordFocusCheck(queue.count > limit ? .panelSearchLimit : .panelFieldMissing,
+                         searchCounts: (index, textFields, webAreas))
+        return nil
+    }
+
+    private func authorizedInjectionTarget(_ context: InputContext, menuCheck: MenuCheck) -> InjectionTarget? {
+        guard !IsSecureEventInputEnabled() else { recordFocusCheck(.secureInput); return nil }
+        let route = context.route
+        let application = context.application
+        let frontPID = route.frontPID
+        let focus: FocusLookup
+        if route.isPanel {
+            // 浮窗必须有可验证的文本元素。禁止退回到背后的应用或无焦点投递。
+            let app = AXUIElementCreateApplication(route.targetPID)
+            let (directElement, directStatus) = axElementAttribute(app, kAXFocusedUIElementAttribute as CFString)
+            if let direct = directElement {
+                let confirmed = (context.ownerIsFront || context.systemElement == nil) && isAXFocused(direct)
+                guard route.permitsPanel(systemStatus: context.systemStatus,
+                                         elementMatches: context.systemElement == direct, focused: confirmed,
+                                         ownerIsFront: context.ownerIsFront) else {
+                    recordFocusCheck(.panelUnconfirmed, systemFocusStatus: context.systemStatus, directFocusStatus: directStatus)
+                    return nil
+                }
+                focus = .element(direct, true)
+            } else if Self.permitsMissingFocus(system: context.systemStatus, direct: directStatus,
+                                               secureInput: IsSecureEventInputEnabled()) {
+                // 双路无值只允许继续查找，绝不直接授权向浮窗发送按键。
+                guard let field = focusedPanelField(app, route: route) else { return nil }
+                focus = .element(field, true)
+            } else {
+                recordFocusCheck(.panelUnconfirmed, systemFocusStatus: context.systemStatus, directFocusStatus: directStatus)
+                return nil
+            }
+        } else if let element = context.systemElement {
+            focus = .element(element, false)
+        } else {
+            guard let resolved = focusedTextElement(frontmostPID: frontPID) else { return nil }
+            focus = resolved
+        }
+        guard case let .element(element, usedDirectLookup) = focus else {
+            guard !IsSecureEventInputEnabled(),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else {
+                recordFocusCheck(.focusChanged)
+                return nil
+            }
+            recordFocusCheck(.allowedNoAXFocus)
+            return InjectionTarget(route: route, bundleID: application.bundleID, element: nil, windowOnly: false)
+        }
+        return checkedTarget(element, context: context, usedDirectLookup: usedDirectLookup, allowPanelSearch: true, menuCheck: menuCheck)
+    }
+
+    private func checkedTarget(_ element: AXUIElement, context: InputContext, usedDirectLookup: Bool,
+                               allowPanelSearch: Bool, menuCheck: MenuCheck?) -> InjectionTarget? {
+        let route = context.route
         var pid: pid_t = 0
-        guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid == frontmost.processIdentifier else { return nil }
+        guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid == route.targetPID else {
+            recordFocusCheck(.pidMismatch)
+            return nil
+        }
 
         let role = axStringAttribute(element, kAXRoleAttribute as CFString)
         var secureValue: CFTypeRef?
@@ -680,45 +1135,196 @@ public final class EventController {
             guard subrole != kAXUnknownSubrole as String else { return nil }
             return subrole == kAXSecureTextFieldSubrole as String
         }
-        guard Self.permitsInjection(role: role, secureInput: IsSecureEventInputEnabled(),
-                                   attribute: AXProtection(result: attributeResult, indicatesSecure: secureFlag),
-                                   subrole: AXProtection(result: subroleResult, indicatesSecure: secureSubrole)),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
-        return InjectionTarget(pid: pid, bundleID: application.bundleID, element: element)
+        let secureInput = IsSecureEventInputEnabled()
+        let protection = AXProtection(result: attributeResult, indicatesSecure: secureFlag)
+        let windowOnly = !route.isPanel && Self.permitsWindowInjection(
+            role: role,
+            subrole: subroleResult == .success ? subroleValue as? String : nil,
+            secureInput: secureInput, attribute: protection
+        )
+        let subroleProtection = AXProtection(result: subroleResult, indicatesSecure: secureSubrole)
+        if !windowOnly, let refusal = Self.focusRefusal(role: role, secureInput: secureInput,
+                                                       attribute: protection, subrole: subroleProtection) {
+            guard refusal == .unsupportedRole,
+                  Self.canSearchWindow(isPanel: route.isPanel, role: role) || Self.isSearchControl(role: role) else {
+                recordFocusCheck(refusal, role: role, secureStatus: attributeResult, subroleStatus: subroleResult)
+                return nil
+            }
+            let editable = Self.isSearchControl(role: role) && Self.permitsSearchControl(
+                role: role, focused: isAXFocused(element) || (!allowPanelSearch && menuCheck != nil), selectionWritable: hasWritableSelection(element),
+                secureInput: secureInput, attribute: protection, subrole: subroleProtection
+            )
+            if !editable {
+                // 结果列表可能报告当前选中项。仅在原窗口内另找明确聚焦的输入框，最多一次。
+                guard allowPanelSearch, Self.canSearchWindow(isPanel: route.isPanel, role: role),
+                      let window = axElementAttribute(element, kAXWindowAttribute as CFString).0 else {
+                    recordFocusCheck(.unsupportedRole, role: role, secureStatus: attributeResult, subroleStatus: subroleResult)
+                    return nil
+                }
+                recordFocusCheck(.panelFocusProxy, role: role)
+                let app = AXUIElementCreateApplication(route.targetPID)
+                let check = role == kAXMenuItemRole as String ? menuCheck : nil
+                guard let field = focusedPanelField(app, route: route, requiredWindow: window, menuCheck: check),
+                      field != element else { return nil }
+                var target = checkedTarget(field, context: context, usedDirectLookup: true,
+                                           allowPanelSearch: false, menuCheck: check)
+                if case .prefix(let length) = check { target?.menuPrefixLength = length }
+                return target
+            }
+        }
+        guard !IsSecureEventInputEnabled(), NSWorkspace.shared.frontmostApplication?.processIdentifier == route.frontPID else {
+            recordFocusCheck(.focusChanged, role: role)
+            return nil
+        }
+        let allowed: FocusCheck = usedDirectLookup ? .allowedDirectLookup : .allowed
+        recordFocusCheck(route.isPanel ? .allowedPanel : (windowOnly ? .allowedAXWindow : allowed), role: role)
+        return InjectionTarget(route: route, bundleID: context.application.bundleID, element: element, windowOnly: windowOnly)
     }
 
-    private func canContinueInjection(to target: InjectionTarget) -> Bool {
+    private func canContinueInjection(to target: InjectionTarget, beforeDeletion: Bool = false) -> Bool {
         stateLock.lock()
-        let active = isRunning && injectionInProgress
+        let active = isRunning && injectionInProgress && pendingRoute == target.route
         stateLock.unlock()
-        guard active, let current = authorizedInjectionTarget() else { return false }
-        return current.pid == target.pid && CFEqual(current.element, target.element)
+        guard active else { return false }
+        guard !IsSecureEventInputEnabled() else { recordFocusCheck(.secureInput); return false }
+        guard let context = inputContext(receiver: target.pid) else { return false }
+        guard context.route == target.route else { recordFocusCheck(.focusChanged); return false }
+        let check: MenuCheck = beforeDeletion ? target.menuPrefixLength.map(MenuCheck.prefix) ?? .recheck(target.element)
+                                               : .recheck(target.element)
+        guard let current = authorizedInjectionTarget(context, menuCheck: check) else { return false }
+        guard current.pid == target.pid, current.bundleID == target.bundleID,
+              current.windowOnly == target.windowOnly, current.element == target.element else {
+            recordFocusCheck(.focusChanged)
+            return false
+        }
+        return true
     }
 
-    private func focusedTextElement() -> AXUIElement? {
-        let systemWide = AXUIElementCreateSystemWide()
-        var focusedApp: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            systemWide, kAXFocusedApplicationAttribute as CFString, &focusedApp
-        ) == .success else { return nil }
-        guard let app = focusedApp else { return nil }
-        guard CFGetTypeID(app) == AXUIElementGetTypeID() else { return nil }
-        let axApp = app as! AXUIElement
+#if DEBUG
+    private var diagnosticKeyCount = 0
+    struct DiagnosticHistory {
+        static let capacity = 80
+        private(set) var lines: [String] = []
 
-        var focusedElement: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            axApp,
-            kAXFocusedUIElementAttribute as CFString,
-            &focusedElement
-        ) == .success else { return nil }
-        guard let element = focusedElement else { return nil }
-        guard CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
-        return (element as! AXUIElement)
+        mutating func append(key: Int, detail: String) {
+            let line = "#\(key) · " + detail
+            guard lines.last != line else { return }
+            if lines.count == Self.capacity { lines.removeFirst() }
+            lines.append(line)
+        }
     }
 
-    private func isFocusedApplicationExcluded() -> Bool {
-        guard let app = focusedApplicationInfo() else { return false }
-        return excludedBundleIDs.contains(app.bundleID)
+    private var history = DiagnosticHistory()
+    private static let reportedRoles: Set<String> = [
+        "AXTextField", "AXTextArea", "AXComboBox", "AXGroup", "AXWebArea",
+        "AXScrollArea", "AXStaticText", "AXWindow", "AXApplication", "AXUnknown",
+        "AXSearchField", "AXList", "AXListItem", "AXRow", "AXCell", "AXTable", "AXOutline",
+        "AXButton", "AXMenu", "AXMenuItem", "AXPopUpButton", "AXLink", "AXRadioButton",
+        "AXCheckBox", "AXDialog", "AXSheet", "AXBrowser", "AXTabGroup", "AXToolbar"
+    ]
+
+    func recordDiagnosticPanel(visible: Bool) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        history.append(key: diagnosticKeyCount, detail: visible ? "panelOpened" : "panelClosed")
+    }
+
+    var focusDiagnostics: [String] {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return history.lines
+    }
+
+    func clearFocusDiagnostics() {
+        stateLock.lock(); defer { stateLock.unlock() }
+        history = DiagnosticHistory()
+        diagnosticKeyCount = 0
+    }
+#endif
+
+    private enum Delivery: String { case unicodePosted, axSnapshotChanged }
+
+    private func recordDelivery(_ delivery: Delivery) {
+#if DEBUG
+        stateLock.lock(); defer { stateLock.unlock() }
+        history.append(key: diagnosticKeyCount, detail: delivery.rawValue)
+#endif
+    }
+
+    private func recordFocusCheck(_ result: FocusCheck, role: String? = nil, secureStatus: AXError? = nil,
+                                  subroleStatus: AXError? = nil, systemFocusStatus: AXError? = nil, directFocusStatus: AXError? = nil,
+                                  searchCounts: (nodes: Int, fields: Int, web: Int)? = nil) {
+#if DEBUG
+        stateLock.lock(); defer { stateLock.unlock() }
+        if result == .noMatch || result == .noSingleCharacter {
+            history.append(key: diagnosticKeyCount, detail: result.rawValue)
+            return
+        }
+        // 只使用固定原因码、白名单角色和 AX 数字状态；不保留实际输入或应用返回的任意字符串。
+        var details = [result.rawValue]
+        if let role { details.append(Self.reportedRoles.contains(role) ? role : "otherRole") }
+        if let secureStatus { details.append("secure=\(secureStatus.rawValue)") }
+        if let subroleStatus { details.append("subrole=\(subroleStatus.rawValue)") }
+        if let systemFocusStatus { details.append("systemAX=\(systemFocusStatus.rawValue)") }
+        if let directFocusStatus { details.append("directAX=\(directFocusStatus.rawValue)") }
+        if let counts = searchCounts {
+            details.append("nodes=\(counts.nodes) fields=\(counts.fields) web=\(counts.web)")
+        }
+        history.append(key: diagnosticKeyCount, detail: details.joined(separator: " · "))
+#endif
+    }
+
+    private enum FocusLookup {
+        case element(AXUIElement, Bool)
+        case missing
+    }
+
+    static func permitsMissingFocus(system: AXError, direct: AXError, secureInput: Bool) -> Bool {
+        system == .noValue && direct == .noValue && !secureInput
+    }
+
+    private func focusedTextElement(frontmostPID: pid_t) -> FocusLookup? {
+        guard frontmostPID > 0 else { recordFocusCheck(.noForegroundApp); return nil }
+        let (axApp, appStatus) = axElementAttribute(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString)
+        let systemStatus: AXError
+        let failure: FocusCheck
+        if let axApp {
+            var axAppPID: pid_t = 0
+            guard AXUIElementGetPid(axApp, &axAppPID) == .success, axAppPID == frontmostPID else {
+                // 两种前台来源明确不一致时，不尝试从别的进程或窗口猜测焦点。
+                recordFocusCheck(.pidMismatch)
+                return nil
+            }
+            let (focused, status) = axElementAttribute(axApp, kAXFocusedUIElementAttribute as CFString)
+            if let focused { return .element(focused, false) }
+            failure = .noAXElement
+            systemStatus = status
+        } else {
+            failure = .noAXApplication
+            systemStatus = appStatus
+        }
+
+        // 只直接询问仍在前台的同一进程；返回元素随后仍须通过 PID 与安全文本框检查。
+        guard !IsSecureEventInputEnabled() else { recordFocusCheck(.secureInput); return nil }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmostPID else {
+            recordFocusCheck(.focusChanged)
+            return nil
+        }
+        let (focused, directStatus) = axElementAttribute(AXUIElementCreateApplication(frontmostPID), kAXFocusedUIElementAttribute as CFString)
+        if let focused { return .element(focused, true) }
+        // 仅兼容明确无值的自绘编辑区。权限错误、超时和属性不支持均不能降级。
+        if Self.permitsMissingFocus(system: systemStatus, direct: directStatus,
+                                    secureInput: IsSecureEventInputEnabled()) {
+            return .missing
+        }
+        recordFocusCheck(failure, systemFocusStatus: systemStatus, directFocusStatus: directStatus)
+        return nil
+    }
+
+    private func axElementAttribute(_ element: AXUIElement, _ attribute: CFString) -> (AXUIElement?, AXError) {
+        var value: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(element, attribute, &value)
+        guard result == .success else { return (nil, result) }
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return (nil, .failure) }
+        return ((value as! AXUIElement), .success)
     }
 
     public func exclusionTargetApplication() -> FocusedApplicationInfo? {

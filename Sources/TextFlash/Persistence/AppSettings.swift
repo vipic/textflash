@@ -53,7 +53,7 @@ enum TriggerMatchingMode: String, CaseIterable, Identifiable {
 
 enum DeletionDelay {
     static let allowedRange: ClosedRange<Double> = 0...200
-    static let defaultValue: Double = 20
+    static let defaultValue: Double = 5
 
     static func isValid(_ value: Double) -> Bool {
         value.isFinite && allowedRange.contains(value)
@@ -66,7 +66,7 @@ enum DeletionDelay {
 
     static func settleMilliseconds(backspaceCount: Int, configuredDelay: Double?) -> Int {
         let wait = Double(max(0, backspaceCount)) * effectiveValue(configuredDelay)
-        return Int(min(max(defaultValue, wait), 10_000))
+        return Int(min(wait, 10_000))
     }
 }
 

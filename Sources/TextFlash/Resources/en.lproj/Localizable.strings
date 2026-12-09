@@ -26,7 +26,7 @@
 "settings.search.clear" = "Clear search";
 "settings.search.noResults" = "No matching settings";
 "settings.search.keywords.general" = "appearance dark light theme language login startup text expansion abbreviation trigger position word boundary sound audio notification";
-"settings.search.keywords.privacy" = "accessibility permission privacy excluded apps compatibility Unicode backspace wait delay";
+"settings.search.keywords.privacy" = "accessibility permission privacy excluded apps advanced options backspace wait delay";
 "settings.search.keywords.version" = "version updates upgrade release check";
 "settings.sidebar.hide" = "Hide Sidebar";
 "settings.sidebar.show" = "Show Sidebar";
@@ -66,19 +66,12 @@
 "exclusions.remove" = "Remove from exclusions";
 "exclusions.addFailed.title" = "Cannot Add App";
 "exclusions.addFailed.message" = "Switch back to the target app first, or use Choose App.";
-"settings.compatibility.title" = "App Compatibility";
 "settings.compatibility.advanced" = "Advanced Options";
-"settings.unicode.title" = "Unicode Input Apps";
-"settings.unicode.subtitle" = "These apps use Unicode text insertion. You can add apps or remove automatically added entries.";
 "settings.deletionDelay.title" = "Backspace Delay";
 "settings.deletionDelay.subtitle" = "Wait time per abbreviation character deleted. Applies to all apps.";
 "settings.deletionDelay.value" = "%@ ms/character";
 "settings.deletionDelay.reset" = "Reset";
 "settings.apps.skipped" = "Skipped %ld apps because their bundle identifiers could not be read.";
-"unicode.title" = "Unicode Input Apps";
-"unicode.empty" = "No apps configured for Unicode input";
-"unicode.clear" = "Clear Unicode Input Apps";
-"unicode.remove" = "Remove from Unicode Input Apps";
 
 "common.cancel" = "Cancel";
 "common.confirm" = "OK";
@@ -149,17 +142,20 @@
 "edit.description.placeholder" = "A short note about what this snippet is for";
 
 "debug.title" = "Debug Panel";
-"debug.subtitle" = "Inspect the event tap, input buffer, and loaded snippets in real time.";
+"debug.subtitle" = "Copies status only, without abbreviations, text, or clipboard contents.";
 "debug.eventTap" = "Event Tap";
 "debug.accessibility" = "Accessibility";
 "debug.injection" = "Injection";
+"debug.focusCheck" = "Expansion history (last 80)";
+"debug.copyHistory" = "Copy diagnostics";
+"debug.clearHistory" = "Clear";
+"debug.focusCheckWaiting" = "You can close this panel, test in the target app, then reopen it to review events.";
 "debug.running" = "Running";
 "debug.stopped" = "Stopped";
 "debug.enabled" = "Enabled";
 "debug.disabled" = "Disabled";
 "debug.idle" = "Idle";
 "debug.injecting" = "Injecting";
-"debug.buffer" = "Input Buffer";
 "debug.empty" = "Empty";
 "debug.loadedSnippets" = "Loaded Snippets";
 "debug.exclusions" = "Excluded Apps";

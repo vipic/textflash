@@ -65,7 +65,7 @@ mise run deploy   # 等价于 ./deploy.sh
 5. 覆盖 `Contents/MacOS/TextFlash`，复制 `AppIcon.icns`、SwiftPM 资源包 `TextFlash_TextFlash.bundle`、`Tools/*.sh`（并赋可执行位）。
 6. 版本号写入 `Info.plist`：`<最近 tag>-dev+<short hash>`，`CFBundleVersion` 为 short hash，bundle id 固定 `com.nekutai.textflash.dev`。
 7. 删除旧 `_CodeSignature` 后 `codesign --force --deep --sign <身份>`；失败即退出，不回退 ad-hoc。
-8. 后台启动开发版。点击菜单栏图标打开片段管理，右键选择「调试面板」可查看键盘监听状态、输入缓冲和已加载的缩写。
+8. 后台启动开发版。点击菜单栏图标打开片段管理，右键选择「调试面板」可查看键盘监听状态、展开诊断和已加载的缩写。在目标应用输入测试缩写后打开面板，可查看最近 80 条诊断（最新在上），「复制诊断」按时间正序复制，关窗不停止记录，点击清空或退出开发版才丢弃记录。该诊断只在开发版显示固定原因码、白名单 AX 角色和数字状态，不写入日志或保存输入内容。`panelOpened` 和 `panelClosed` 标记面板开关。`receiverPanel` 表示按键发往浮窗，但系统焦点仍在前台或无值，须直接复核接收进程。`eventTargetUnknown` 表示按键接收进程未知，`panelTargetMismatch` 表示系统焦点指向接收进程与前台以外的进程，`deliveryCancelled` 表示注入期间接收进程变化或丢失，这三种情况停止写入。`noAXApplication` 表示系统未返回焦点应用，`noAXElement` 表示已找到应用但未返回焦点元素；两者的 `directAX` 是直接查询前台进程的状态。双路无值时应显示 `allowedNoAXFocus`，仅返回标准窗口时应显示 `allowedAXWindow · AXWindow`。`#` 后的计数只统计启动或清空后监听器收到的非安全、非自身注入按键。`selfApp` 表示焦点属于 TextFlash，`shortcut` 表示修饰键快捷键，`allowedPanel` 表示跨进程浮窗焦点已确认，`panelUnconfirmed` 表示浮窗焦点无法复核。`panelAXRequested` 表示接收进程接受了启用辅助功能树的请求，`panelAXEnabled` 表示已开启，`panelAXUnavailable` 或 `panelAXFailed` 表示接口不可用或请求失败。查找未命中时 `nodes/fields/web` 分别统计访问的节点、文本控件和 Web 区域，不读取内容。双路无值时，`panelWindowMissing` 表示没有可确认的窗口，`panelSearchLimit` 表示达到节点上限，`panelSearchTimeout` 表示达到时间上限，`panelBranchSkipped` 表示子项范围错误且无法继续枚举该分支，仍会检查其他候选，`panelSearchFailed` 表示查询失败，`panelFieldMissing` 表示未找到聚焦文本框，`panelFocusProxy` 表示原角色不支持写入，改在同一窗口查找明确聚焦的文本框，`panelFieldFound` 表示已找到候选控件，仍需通过安全检查。`menuCaretConfirmed` 表示菜单项代理焦点时，已核对唯一候选的末尾光标和非空前缀长度；`menuWindowMismatch`、`menuNotEditable`、`menuSelectionUnavailable`、`menuCaretMismatch` 分别表示窗口不符、选区不可写、缺少选区或长度、光标与前缀不符。`noMatch` 表示尚未匹配缩写，`noSingleCharacter` 表示按键未提供单个 UTF-16 码元，`unicodePosted` 表示已投递事件，`axSnapshotChanged` 表示写入后快照有变化。两种写入状态均不能保证正文正确。手动确认缩写只展开一次，切换应用或开启安全输入后不展开。
 
 ## 资源与本地化
 
@@ -99,7 +99,7 @@ mise run deploy   # 等价于 ./deploy.sh
 ## 人工验收清单（涉及注入/权限时）
 
 1. 在普通原生应用（如备忘录）展开含 `{cursor}`、`{datetime:}`、`{clipboard}` 的片段。
-2. 在能识别为普通文本框的 Electron 或终端应用展开，确认 Unicode 写入只出现一次；无法确认焦点时不展开。
+2. 在能识别为普通文本框的 Electron 或终端应用展开，确认 Unicode 写入只出现一次；双路无值或标准窗口时确认只定向写入一次，权限错误或查询超时时不展开。
 3. 使用不含真实凭据的测试片段，确认密码框和系统 Secure Event Input 开启时不展开。确认展开期间切换焦点后，新焦点不收到旧任务的退格、正文或光标移动。
 4. 撤销/重做、粘贴快捷键（⌘V/⌘Z）在 TextFlash 窗口内正常。
 5. 关闭所有窗口后 Dock 图标消失，点击菜单栏图标可再次打开。

@@ -143,9 +143,12 @@ func configImportRejectsOutOfRangeDeletionDelays(_ delay: Double) throws {
 
 @Test func invalidStoredDelayUsesSafeDefault() {
     for value in [nil, -1.0, 201.0, .nan, .infinity, -.infinity, .greatestFiniteMagnitude] as [Double?] {
-        #expect(DeletionDelay.settleMilliseconds(backspaceCount: 2, configuredDelay: value) == 40)
+        #expect(DeletionDelay.settleMilliseconds(backspaceCount: 2, configuredDelay: value) == 10)
     }
-    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 1, configuredDelay: 0) == 20)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 1, configuredDelay: 0) == 0)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 0, configuredDelay: 200) == 0)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 3, configuredDelay: nil) == 15)
+    #expect(DeletionDelay.settleMilliseconds(backspaceCount: 3, configuredDelay: 20) == 60)
     #expect(DeletionDelay.settleMilliseconds(backspaceCount: 2, configuredDelay: 200) == 400)
     #expect(DeletionDelay.settleMilliseconds(backspaceCount: Int.max, configuredDelay: 200) == 10_000)
 }

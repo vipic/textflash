@@ -4,7 +4,6 @@ import Combine
 /// 调试面板 —— 实时显示 EventController 内部状态，帮助诊断展开问题
 struct DebugPanel: View {
     @ObservedObject private var settings = AppSettings.shared
-    @State private var buffer = ""
     @State private var isRunning = false
     @State private var isInjecting = false
     @State private var hasAccessibilityPermission = false
@@ -12,6 +11,9 @@ struct DebugPanel: View {
     @State private var exclusionCount = 0
     @State private var tapRecoveryCount = 0
     @State private var snippetList: [String] = []
+#if DEBUG
+    @State private var diagnostics: [String] = []
+#endif
 
 
     private let timer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -54,22 +56,39 @@ struct DebugPanel: View {
                     Spacer()
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.t("debug.buffer"))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Text(buffer.isEmpty ? L10n.t("debug.empty") : buffer)
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundColor(buffer.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-                }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
+
+#if DEBUG
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(L10n.t("debug.focusCheck")).font(.headline)
+                    Spacer()
+                    Button(L10n.t("debug.copyHistory")) {
+                        let lines = EventController.shared.focusDiagnostics
+                        guard !lines.isEmpty else { return }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+                    }
+                    Button(L10n.t("debug.clearHistory")) {
+                        EventController.shared.clearFocusDiagnostics()
+                        diagnostics = []
+                    }
+                }
+                ScrollView {
+                    Text(verbatim: diagnostics.isEmpty ? L10n.t("debug.focusCheckWaiting") :
+                            diagnostics.reversed().joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 120)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.045)))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+#endif
 
             HStack(alignment: .top, spacing: 12) {
                 logPanel(
@@ -89,6 +108,13 @@ struct DebugPanel: View {
         }
         .padding(18)
         .frame(width: 560, height: 520)
+#if DEBUG
+        .onAppear {
+            EventController.shared.recordDiagnosticPanel(visible: true)
+            refresh()
+        }
+        .onDisappear { EventController.shared.recordDiagnosticPanel(visible: false) }
+#endif
         .onReceive(timer) { _ in
             refresh()
         }
@@ -191,7 +217,9 @@ struct DebugPanel: View {
 
     private func refresh() {
         let ec = EventController.shared
-        buffer = ec.inputBuffer
+#if DEBUG
+        diagnostics = ec.focusDiagnostics
+#endif
         isRunning = ec.isRunning
         isInjecting = ec.isInjecting
         hasAccessibilityPermission = ec.checkPermission()

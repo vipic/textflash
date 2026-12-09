@@ -313,7 +313,6 @@ enum CLIController {
         }
         if let ids = config.unicodeInputBundleIDs {
             defaults.set(ids.sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
-            NotificationCenter.default.post(name: .textFlashUnicodeAppsDidChange, object: nil)
         }
         if let ids = config.excludedBundleIDs {
             defaults.set(ids.sorted(), forKey: AppSettingsKeys.excludedBundleIDs)

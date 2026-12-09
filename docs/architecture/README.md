@@ -18,23 +18,26 @@
 ## 文本展开数据流
 
 ```text
-CGEvent tap（只订阅 keyDown）
+CGEvent tap（cgAnnotatedSessionEventTap，只订阅 keyDown）
   → 过滤自身注入事件（eventSourceUserData == "SNIP"）
+  → 仅以 eventTargetUnixProcessID 为候选目标并复核焦点，缺失或冲突时清空缓冲并放行原按键，注入期间接收进程变化则取消余下步骤
   → 过滤 TextFlash 自身窗口、排除列表、Cmd/Ctrl 修饰键
   → EventController 维护输入缓冲，中文标点归一为英文触发符
   → SnippetMatcher（Trie）匹配最长后缀；裁剪缓冲时保留潜在缩写前的一个字符，供“仅词边界”检查
   → 检查 Secure Event Input 和 AX 文本框角色，记录原前台进程及焦点元素
   → 主队列展开变量，得到文本与 {cursor} 偏移
   → discardMarkedText()（清输入法组合）+ 5ms 等待
-  → 按缩写长度向原进程发送退格，等待字符数 × 每字符延迟（最少 20ms，最多 10 秒）
+  → 按缩写长度向原进程发送退格，等待字符数 × 每字符延迟（默认每字符 5ms，设为 0 不额外等待，最多 10 秒）
   → 写入展开文本：优先 Accessibility，必要时（或预判不兼容）改用 Unicode 键盘事件
   → 按设置播放内置提示音（打包音效，默认开启）
   → 20ms 后按 {cursor} 偏移发送左箭头，解除 isInjecting
 ```
 
-不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；安全输入框和无法确认的控件不展开。清除输入法组合、退格、AX/Unicode 写入、延迟回退和光标移动前重新确认安全状态、前台 PID 和 AX 焦点身份；不符则取消，不向新焦点重放。
+不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；已识别的安全输入框不展开，焦点缺失仅允许下述兼容例外。清除输入法组合、退格、AX/Unicode 写入、延迟回退和光标移动前重新确认安全状态、前台 PID 和 AX 焦点身份；不符则取消，不向新焦点重放。
 
 ## 注入策略
+
+所有应用采用同一套规则。跨进程浮窗的全局焦点无值时，在事件回调外检查接收进程的 `AXManualAccessibility`。仅在属性明确关闭且可写时请求开启，不改系统权限，不重放输入，不将请求成功视为写入授权。浮窗和前台应用分属不同进程时，仅在能确认普通文本框或可编辑搜索控件拥有焦点时展开，无法确认时不向背后的应用发送文本。若浮窗报告的是结果项，会在同一窗口复核实际输入框。若两次查询都没有返回焦点元素，TextFlash 还会在接收进程的焦点窗口或唯一窗口内查找明确聚焦的文本框。同一进程内，系统和前台进程的焦点查询都返回无值（-25212），或应用只返回标准窗口时，TextFlash 会向原进程定向发送 Unicode。能识别窗口时，切换窗口会取消展开。系统安全输入开启、识别到密码框或前台进程变化时仍会停止。焦点缺失或只能识别窗口时，无法区分窗口内的控件，若应用自绘密码框未启用系统安全输入，建议将该应用加入排除列表。兼容路径与普通路径之间切换时取消本次注入。
 
 `EventController.inject(...)` 在退格落地后决定写入方式：
 
@@ -45,9 +48,9 @@ CGEvent tap（只订阅 keyDown）
 | 其余情况 | `AXUIElementSetAttributeValue(kAXSelectedTextAttribute)` |
 | AX 明确返回失败 | 同次回退 `postUnicodeString` |
 | AX 返回成功，但插入前后快照（`AXNumberOfCharacters` / `AXSelectedTextRange`）没有任何变化 | 60ms 后复查，仍无变化才按“静默忽略”处理：回退 `postUnicodeString`，并把当前应用写入 `unicodeInputBundleIDs` |
-| 快照不可读（应用不暴露上述属性） | 信任 AX 结果，不学习、不重复写入 |
+| 快照不可读（应用不暴露上述属性） | 写入前直接使用 Unicode，不尝试 AX 写入，不记录为应用级失败 |
 
-自动学习只将应用的 bundle id 写入 `UserDefaults`，并广播 `.textFlashUnicodeAppsDidChange`。
+自动学习只将应用的 bundle id 写入 `UserDefaults`，保留已有配置，不在设置中展示兼容列表。
 
 Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，经 `postToPid` 发送到原进程；退格和光标移动也定向投递。这样可避免键盘事件被全局投递到另一应用；系统不提供同一进程内把键盘事件与 AX 焦点原子绑定的接口。
 
@@ -58,7 +61,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `Core/` | 数据模型、事件监听与注入、Trie 匹配、变量处理 |
 | `CLI/` | GUI 启动前的片段/配置导入导出 |
 | `Persistence/` | SQLite、UserDefaults、导入前备份、设置模型与本地化入口 |
-| `Settings/` | 设置窗口、应用排除与兼容性管理 |
+| `Settings/` | 设置窗口、应用排除与退格等待时间 |
 | `UI/` | 菜单栏、片段管理/编辑、主题、语法高亮、调试面板、更新与关于窗口 |
 | `Utils/` | 资源包定位、版本显示、登录项、更新检查与安装脚本生成 |
 | `Resources/` | 本地化字符串、图标、随应用分发的备份/恢复脚本 |
@@ -86,7 +89,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | --- | --- |
 | `TextFlashPreferencesTheme` | 设置、片段管理及编辑窗口共用的外观：启动和切换时应用到 `NSApp.appearance`，`automatic`（默认）清除覆盖并实时跟随系统，`light` / `dark` 固定外观 |
 | `TextFlashAppLanguage` | `system` / `zhHans` / `en` |
-| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 20 |
+| `TextFlashDeletionSettleDelayPerCharacter` | 退格后每字符等待毫秒数，默认 5 |
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
 | `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
@@ -95,7 +98,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashAvailableUpdateTag` | 最近发现的新版本；当前正式版更旧时显示菜单栏标记 |
 | `TextFlashLastReleaseNotes` | 最近一次 Release 说明缓存 |
 
-Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更时，界面据各自通知刷新计数与列表。
+Bundle id 列表在写入前排序；应用排除列表变更时，界面根据通知刷新计数与列表。
 
 ### 命令行导入导出
 
@@ -114,7 +117,7 @@ Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更�
 | 设置 | 默认 820×560，最小 720×420 | 可搜索、折叠的侧栏与固定分类标题；通用、权限与排除、版本与更新，分组内容独立滚动 |
 | 关于 | 320×300 | 版本、构建号、说明 |
 | 更新 | 420 宽自适应 | 检查/下载/安装/错误状态 |
-| 调试面板（仅 DEBUG） | 560×520 | tap 状态、缓冲、已加载缩写 |
+| 调试面板（仅 DEBUG） | 560×520 | tap 状态、最近 80 条内存诊断（关窗保留，清空或退出后移除）、已加载缩写 |
 
 菜单栏左键打开片段管理，右键弹出菜单（打开片段管理、检查更新、设置 ⌘,、关于、DEBUG 下调试面板、退出 ⌘Q）。开发版（版本号含 `-dev` 或 bundle id 以 `.dev` 结尾）会禁用检查更新并使用 `MenuBarIconDev`。
 
@@ -140,7 +143,7 @@ Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更�
 - 开发和正式构建都使用稳定代码签名（默认 `Nekutai`），禁止 ad-hoc 回退；TCC 授权依赖稳定代码身份。
 - Event tap source 与相关 Timer 使用 common run-loop mode，避免菜单跟踪、拖拽期间漏事件。
 - 注入事件使用 private event source 并带 `SNIP` 标记，避免自触发。
-- 只在能确认焦点是普通 `AXTextField` / `AXTextArea`、AX 安全检查未报错且系统 Secure Event Input 未开启时展开。Unicode 兼容列表不绕过这条规则；TextFlash 自身窗口完全放行。
+- 默认只在能确认焦点是普通 `AXTextField` / `AXTextArea`、AX 安全检查未报错且系统 Secure Event Input 未开启时展开。系统 AX 查询未返回焦点时，只对仍在前台的同一进程直接查询，返回元素后仍须验证 PID、角色和安全状态，双路无值与标准窗口按上文兼容策略处理；跨进程浮窗须由系统焦点元素与目标进程直接查询指向同一元素，或在系统焦点仍指向前台或无值时，由按键接收进程直接返回明确标记为聚焦的普通文本框。不得向背后应用回退，第三方进程冲突时停止。主窗口和浮窗报告 AXMenuItem 时，只在对应窗口查找一次并重新验证目标；遇到网页区域优先按文本框类型查询，跳过结果菜单；组合框和搜索控件还需明确聚焦且选区可写。每次复核保持前台 PID、目标 PID 和元素身份一致。Unicode 兼容列表不绕过这条规则；TextFlash 自身窗口完全放行。
 - 权限不足时给用户可见引导，不在启动时反复弹系统授权框。
 - 更新安装前校验 bundle id、版本与 designated requirement；替换失败必须恢复旧 App。
 - 新增按应用写死的兼容逻辑时同步更新定制化清单，并优先提供可配置入口。
