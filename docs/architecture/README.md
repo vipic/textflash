@@ -22,7 +22,7 @@ CGEvent tap（只订阅 keyDown）
   → 过滤自身注入事件（eventSourceUserData == "SNIP"）
   → 过滤 TextFlash 自身窗口、排除列表、Cmd/Ctrl 修饰键
   → EventController 维护输入缓冲，中文标点归一为英文触发符
-  → SnippetMatcher（Trie）匹配最长后缀；可选“仅词边界”前置字符检查
+  → SnippetMatcher（Trie）匹配最长后缀；裁剪缓冲时保留潜在缩写前的一个字符，供“仅词边界”检查
   → VariableProcessor 展开变量，得到文本与 {cursor} 偏移
   → discardMarkedText()（清输入法组合）+ 5ms 等待
   → 按缩写长度发送退格，等待 max(20ms, 字符数 × 每字符延迟)
@@ -57,7 +57,7 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `Core/` | 数据模型、事件监听与注入、Trie 匹配、变量处理 |
 | `CLI/` | GUI 启动前的片段/配置导入导出 |
 | `Persistence/` | SQLite、UserDefaults、导入前备份、设置模型与本地化入口 |
-| `Settings/` | 设置窗口与排除应用管理 |
+| `Settings/` | 设置窗口、应用排除与兼容性管理 |
 | `UI/` | 菜单栏、片段管理/编辑、主题、语法高亮、调试面板、更新与关于窗口 |
 | `Utils/` | 资源包定位、版本显示、登录项、更新检查与安装脚本生成 |
 | `Resources/` | 本地化字符串、图标、随应用分发的备份/恢复脚本 |
@@ -90,9 +90,10 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
 | `TextFlashUnicodeBundleIDs` | 强制 Unicode 输入的应用 bundle id 列表（含自动学习结果） |
 | `TextFlashLastUpdateCheck` | 上次检查更新时间（24 小时间隔） |
+| `TextFlashAvailableUpdateTag` | 最近发现的新版本；当前正式版更旧时显示菜单栏标记 |
 | `TextFlashLastReleaseNotes` | 最近一次 Release 说明缓存 |
 
-Bundle id 列表在写入前排序；排除列表变更时，界面据通知刷新计数与列表。
+Bundle id 列表在写入前排序；应用排除和 Unicode 输入列表变更时，界面据各自通知刷新计数与列表。
 
 ### 命令行导入导出
 
@@ -128,7 +129,7 @@ Bundle id 列表在写入前排序；排除列表变更时，界面据通知刷�
 
 - `release.sh` 注入 `Version.generated.swift`（`current`/`build`）；开发构建保留 `0.0.0-dev`/`0`。
 - `AppVersion.displayCurrent` 优先取 Info.plist 的 `CFBundleShortVersionString`，占位版本回退 `0.1.0`；`displayBuild` 在生成值为 `0` 时回退 bundle 版本。
-- 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过；手动检查不受此限制，开发版跳过；仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
+- 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过。发现新版本只刷新菜单栏标记，不激活应用；手动检查打开窗口且不受间隔限制，开发版跳过。仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
 - 安装：写入临时脚本并由 `nohup` 拉起，脚本等待当前进程退出 → 挂载 DMG → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、比较 designated requirement（同证书 `Nekutai` 轮换放行）→ 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
 - 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除错误报告。仅在安装失败窗口且日志可读取时提供 Finder 定位入口。
 

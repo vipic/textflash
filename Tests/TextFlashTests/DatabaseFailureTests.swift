@@ -121,6 +121,62 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: backup.path))
     }
 
+    @Test @MainActor func undoSingleSnippetDeletionRestoresIdentityContentAndOrder() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = DatabaseManager(testDatabasePath: directory.appendingPathComponent("undo.db").path)
+        let setup = SnippetManager(database: database)
+        let group = try #require(setup.groups.first?.id)
+        for abbreviation in ["aa", "bb", "cc"] {
+            setup.addSnippet(abbreviation: abbreviation, expandedText: "content", description: "label", toGroup: group)
+        }
+        let manager = SnippetManager(database: database)
+        let original = try #require(manager.groups.first?.snippets)
+        let removed = try #require(original.dropFirst().first)
+
+        manager.deleteSnippet(removed, fromGroup: group)
+        #expect(manager.canUndoSnippetDeletion)
+        #expect(database.fetchSnippets(forGroup: group).map(\.abbreviation) == ["aa", "cc"])
+
+        manager.undoSnippetDeletion()
+        #expect(!manager.canUndoSnippetDeletion)
+        #expect(database.fetchSnippets(forGroup: group).map(\.id) == original.map(\.id))
+        let restored = try #require(database.fetchSnippets(forGroup: group).dropFirst().first)
+        #expect(restored == removed)
+    }
+
+    @Test @MainActor func undoDeletionDoesNotOverwriteConflictOrPartiallyRestore() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("undo-failure.db").path
+        let database = DatabaseManager(testDatabasePath: path)
+        let manager = SnippetManager(database: database)
+        let group = try #require(manager.groups.first?.id)
+        manager.addSnippet(abbreviation: "aa", expandedText: "original", description: "", toGroup: group)
+        manager.addSnippet(abbreviation: "bb", expandedText: "other", description: "", toGroup: group)
+        let original = try #require(manager.groups.first?.snippets.first)
+        manager.deleteSnippet(original, fromGroup: group)
+        manager.addSnippet(abbreviation: "aa", expandedText: "new", description: "", toGroup: group)
+        let conflict = try #require(manager.groups.first?.snippets.last)
+
+        manager.undoSnippetDeletion()
+        #expect(manager.operationErrorMessage == L10n.t("snippets.undo.conflict"))
+        #expect(manager.canUndoSnippetDeletion)
+        #expect(database.fetchSnippets(forGroup: group).first(where: { $0.abbreviation == "aa" })?.id == conflict.id)
+
+        manager.updateSnippet(conflict, abbreviation: "cc", expandedText: "new", description: "", inGroup: group)
+        try execute(path, "CREATE TRIGGER fail_reorder BEFORE UPDATE OF sort_order ON snippets BEGIN SELECT RAISE(ABORT, 'injected reorder failure'); END;")
+        manager.undoSnippetDeletion()
+        #expect(manager.canUndoSnippetDeletion)
+        #expect(!database.fetchSnippets(forGroup: group).contains(where: { $0.id == original.id }))
+        #expect(!manager.groups[0].snippets.contains(where: { $0.id == original.id }))
+
+        try execute(path, "DROP TRIGGER fail_reorder;")
+        manager.undoSnippetDeletion()
+        #expect(!manager.canUndoSnippetDeletion)
+        #expect(database.fetchSnippets(forGroup: group).map(\.abbreviation) == ["aa", "bb", "cc"])
+    }
+
     @Test func openingDirectoryAsDatabaseReportsFailure() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

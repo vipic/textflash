@@ -2,6 +2,8 @@
 "menu.settings" = "Settings…";
 "menu.debug" = "Debug Panel…";
 "menu.checkUpdates" = "Check for Updates…";
+"menu.updateAvailable" = "Update Available…";
+"menu.updateAvailableHint" = "TextFlash update available: right-click to open the menu";
 "menu.about" = "About TextFlash";
 "menu.quit" = "Quit TextFlash";
 "menu.window" = "Window";
@@ -21,6 +23,11 @@
 "settings.theme.light" = "Light";
 "settings.theme.dark" = "Dark";
 "settings.search" = "Search";
+"settings.search.clear" = "Clear search";
+"settings.search.noResults" = "No matching settings";
+"settings.search.keywords.general" = "appearance dark light theme language login startup text expansion abbreviation trigger position word boundary sound audio notification";
+"settings.search.keywords.privacy" = "accessibility permission privacy excluded apps compatibility Unicode backspace wait delay";
+"settings.search.keywords.version" = "version updates upgrade release check";
 "settings.sidebar.hide" = "Hide Sidebar";
 "settings.sidebar.show" = "Show Sidebar";
 "settings.subtitle" = "Adjust TextFlash language, permissions, and app behavior.";
@@ -59,6 +66,19 @@
 "exclusions.remove" = "Remove from exclusions";
 "exclusions.addFailed.title" = "Cannot Add App";
 "exclusions.addFailed.message" = "Switch back to the target app first, or use Choose App.";
+"settings.compatibility.title" = "App Compatibility";
+"settings.compatibility.advanced" = "Advanced Options";
+"settings.unicode.title" = "Unicode Input Apps";
+"settings.unicode.subtitle" = "These apps use Unicode text insertion. You can add apps or remove automatically added entries.";
+"settings.deletionDelay.title" = "Backspace Delay";
+"settings.deletionDelay.subtitle" = "Wait time per abbreviation character deleted. Applies to all apps.";
+"settings.deletionDelay.value" = "%@ ms/character";
+"settings.deletionDelay.reset" = "Reset";
+"settings.apps.skipped" = "Skipped %ld apps because their bundle identifiers could not be read.";
+"unicode.title" = "Unicode Input Apps";
+"unicode.empty" = "No apps configured for Unicode input";
+"unicode.clear" = "Clear Unicode Input Apps";
+"unicode.remove" = "Remove from Unicode Input Apps";
 
 "common.cancel" = "Cancel";
 "common.confirm" = "OK";
@@ -79,8 +99,8 @@
 "snippets.group.all" = "All";
 "snippets.group.addHelp" = "New Group";
 
-"snippets.delete.title" = "Delete Snippet?";
-"snippets.delete.message" = "This snippet will be permanently deleted.";
+"snippets.undo.delete" = "Undo Delete";
+"snippets.undo.conflict" = "Cannot restore the snippet because its abbreviation is already in use. Change the conflicting abbreviation and try again.";
 "snippets.importExport.failed" = "Import or Export Failed";
 "snippets.import.title" = "Import Snippets?";
 "snippets.import.confirm" = "Import and Replace";
@@ -125,9 +145,8 @@
 "syntax.variable.datetime.format" = "Date & Time: %@";
 "edit.expandedText" = "Expanded Text";
 "edit.characterCount" = "%d characters";
-"edit.description" = "Description";
+"edit.description" = "Description (Optional)";
 "edit.description.placeholder" = "A short note about what this snippet is for";
-"edit.description.required" = "Description is required and is used as the snippet title";
 
 "debug.title" = "Debug Panel";
 "debug.subtitle" = "Inspect the event tap, input buffer, and loaded snippets in real time.";

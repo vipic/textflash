@@ -7,7 +7,7 @@
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
 | `Core/EventController.swift` | 列表 `TextFlashUnicodeBundleIDs` 中的应用直接走 Unicode 注入 | 可通过 CLI 配置字段 `unicodeInputBundleIDs` 指定应用 |
-| `Core/EventController.swift` | AX 写入返回成功但 `AXNumberOfCharacters` / `AXSelectedTextRange` 快照未变化时，60ms 复查仍无变化则回退 Unicode 并把该 bundle id 自动写入列表 | 应用不暴露上述属性时无法判断，只能信任 AX；异步更新超过复查窗口的应用可能被误判（有重复写入风险，靠二次复查缓解）；自动学习只在能取到 bundle id 时生效 |
+| `Core/EventController.swift` | AX 写入返回成功但 `AXNumberOfCharacters` / `AXSelectedTextRange` 快照未变化时，60ms 复查仍无变化则回退 Unicode 并把该 bundle id 自动写入列表 | 应用不暴露上述属性时无法判断，只能信任 AX；异步更新超过复查窗口的应用可能被误判（有重复写入风险，靠二次复查缓解）；自动学习只在能取到 bundle id 时生效；用户可在「应用兼容性」中移除自动加入的条目 |
 | `Core/EventController.swift` | `lastNonTextFlashApplication` 记录最近一个非 TextFlash 前台应用；TextFlash 自身窗口内完全放行事件 | 这是菜单栏应用的通用处理，但它确实是按 bundle id 前缀 `com.nekutai.textflash` 写死的特例 |
 | `UI/MenuBarManager.swift`、`Utils/UpdateChecker.swift` | 开发版判定：版本号包含 `-dev` 或 bundle id 以 `.dev` 结尾 | 改名或改版本格式时需要同步 |
 | `UI/MenuBarManager.swift` | 状态栏图标资源名 `MenuBarIcon` / `MenuBarIconDev`，缺失时退化为绘制字母 “T” | 新增图标需同时更新这两个名字或保持回退可用 |

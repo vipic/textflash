@@ -353,11 +353,7 @@ public final class EventController {
         // 触发字符检查
         if triggerCharacters.contains(matchingChar) {
             defer { inputBuffer = "" }
-            guard let match = matcher.match(in: inputBuffer) else {
-                return false
-            }
-            guard shouldTrigger(match: match, in: inputBuffer) else {
-                inputBuffer = ""
+            guard let match = matcher.match(in: inputBuffer), shouldTrigger(match: match, in: inputBuffer) else {
                 return false
             }
             guard !isFocusedElementSecure() else {
@@ -374,12 +370,8 @@ public final class EventController {
 
         // 非触发字符 → 一律加入 buffer，Trie 检查即时匹配
         inputBuffer.append(matchingChar)
-        guard let match = matcher.match(in: inputBuffer) else {
-            inputBuffer = matcher.trimToPossibleSuffix(inputBuffer)
-            return false
-        }
-        guard shouldTrigger(match: match, in: inputBuffer) else {
-            inputBuffer = ""
+        guard let match = matcher.match(in: inputBuffer), shouldTrigger(match: match, in: inputBuffer) else {
+            inputBuffer = matcher.trimKeepingBoundaryContext(inputBuffer)
             return false
         }
 
@@ -403,15 +395,7 @@ public final class EventController {
         guard TriggerMatchingMode(rawValue: rawMode ?? "") == .boundary else {
             return true
         }
-        guard match.abbreviation.count < buffer.count else {
-            return true
-        }
-        guard let start = buffer.index(buffer.endIndex, offsetBy: -match.abbreviation.count, limitedBy: buffer.startIndex),
-              start > buffer.startIndex else {
-            return true
-        }
-        let previous = buffer[buffer.index(before: start)]
-        return !previous.isLetter && !previous.isNumber && previous != "_"
+        return match.startsAtWordBoundary(in: buffer)
     }
 
     // MARK: - Trigger Handling

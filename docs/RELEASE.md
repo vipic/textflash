@@ -83,7 +83,7 @@ mise run logs:release -- --full  # 完整日志
 
 ## 应用内自动更新
 
-- 检查：`UpdateChecker` 请求 GitHub `repos/vipic/textflash/releases/latest`，非强制模式 24 小时一次，开发版直接跳过；只取第一个 `.dmg` 资产。
+- 检查：`UpdateChecker` 请求 GitHub `repos/vipic/textflash/releases/latest`，非强制模式 24 小时一次，开发版直接跳过；只取第一个 `.dmg` 资产。后台发现新版本仅标记菜单栏图标和菜单项，不打开窗口；上次发现的新版本在检查间隔内仍会标记，安装后版本已不低于该版本时不再显示。手动检查仍会打开更新窗口。
 - 下载：仅 HTTPS，`expectedContentLength` 与累计字节均不超过 300 MB，字节数与 Release 声明不一致即失败，进度回调事件驱动。
 - 安装：把 DMG 移到临时目录、写出安装脚本并用 `/usr/bin/nohup` 拉起，然后应用退出。脚本参数为 `dmg 目标App 期望版本 当前PID 诊断目录`。
 - 安装校验：挂载 DMG → 确认存在 `TextFlash.app` → `CFBundleIdentifier == com.nekutai.textflash` → `CFBundleShortVersionString == 期望版本` → `codesign --verify --deep --strict` → 拒绝 `Signature=adhoc` → 比较当前与候选 App 的 designated requirement；不一致时只在双方 Authority 均为 `Nekutai` 时放行（证书轮换，辅助功能可能需重新授权），否则中止并提示手动下载。

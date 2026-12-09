@@ -22,6 +22,12 @@ final class SnippetManager: ObservableObject {
         var id: UUID { snippet.id }
     }
 
+    private struct DeletedSnippet {
+        let snippet: Snippet
+        let groupID: UUID
+        let index: Int
+    }
+
     // MARK: 发布属性
 
     @Published var groups: [SnippetGroup] = []
@@ -34,6 +40,9 @@ final class SnippetManager: ObservableObject {
     }
     @Published var selectedSnippetID: UUID?
     @Published var operationErrorMessage: String?
+    @Published private var lastDeletion: DeletedSnippet?
+
+    var canUndoSnippetDeletion: Bool { lastDeletion != nil }
 
     // MARK: 搜索
 
@@ -167,6 +176,7 @@ final class SnippetManager: ObservableObject {
             return
         }
         groups.removeAll { $0.id == group.id }
+        if lastDeletion?.groupID == group.id { lastDeletion = nil }
         if selectedGroupID == group.id {
             selectedGroupID = nil
         }
@@ -240,15 +250,38 @@ final class SnippetManager: ObservableObject {
     }
 
     func deleteSnippet(_ snippet: Snippet, fromGroup groupID: UUID) {
-        guard let gIdx = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        guard let gIdx = groups.firstIndex(where: { $0.id == groupID }),
+              let index = groups[gIdx].snippets.firstIndex(where: { $0.id == snippet.id }) else { return }
         guard db.deleteSnippet(id: snippet.id) else {
             reportDatabaseWriteFailure()
             return
         }
-        groups[gIdx].snippets.removeAll { $0.id == snippet.id }
+        let removed = groups[gIdx].snippets.remove(at: index)
+        lastDeletion = DeletedSnippet(snippet: removed, groupID: groupID, index: index)
         if selectedSnippetID == snippet.id {
             selectedSnippetID = nil
         }
+        notify()
+    }
+
+    func undoSnippetDeletion() {
+        guard let deletion = lastDeletion,
+              let groupIndex = groups.firstIndex(where: { $0.id == deletion.groupID }) else { return }
+        let snippet = deletion.snippet
+        guard !abbreviationExists(snippet.abbreviation) else {
+            operationErrorMessage = L10n.t("snippets.undo.conflict")
+            return
+        }
+        var restored = groups[groupIndex].snippets
+        let index = min(deletion.index, restored.count)
+        restored.insert(snippet, at: index)
+        guard db.restoreSnippet(snippet, groupID: deletion.groupID, orderedIDs: restored.map(\.id)) else {
+            reportDatabaseWriteFailure()
+            return
+        }
+        lastDeletion = nil
+        groups[groupIndex].snippets = restored
+        if filteredSnippetItems.contains(where: { $0.id == snippet.id }) { selectedSnippetID = snippet.id }
         notify()
     }
 
@@ -307,6 +340,7 @@ final class SnippetManager: ObservableObject {
         guard db.replaceAllGroups(normalizedGroups) else {
             throw SnippetImportExportError.databaseWriteFailed
         }
+        lastDeletion = nil
         groups = normalizedGroups
         selectedGroupID = nil
         selectedSnippetID = nil

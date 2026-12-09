@@ -83,20 +83,23 @@ final class MenuBarManager: NSObject {
 
     func languageDidChange() {
         buildMenu()
-        updateStatusIcon()
     }
 
     func updateMenuState() {
-        updateMenuItem?.isEnabled = !UpdateChecker.shared.isDevBuild
-        updateStatusIcon()
+        let checker = UpdateChecker.shared
+        let hasUpdate = checker.hasAvailableUpdate
+        updateMenuItem?.isEnabled = !checker.isDevBuild
+        updateMenuItem?.title = L10n.t(hasUpdate ? "menu.updateAvailable" : "menu.checkUpdates")
+        if let button = statusItem?.button {
+            button.image = textFlashStatusIcon()
+            button.imagePosition = hasUpdate ? .imageLeft : .imageOnly
+            button.title = hasUpdate ? "•" : ""
+            button.toolTip = L10n.t(hasUpdate ? "menu.updateAvailableHint" : "menu.hint")
+            button.setAccessibilityLabel(hasUpdate ? L10n.t("menu.updateAvailableHint") : "TextFlash")
+        }
     }
 
     // MARK: - 图标
-
-    private func updateStatusIcon() {
-        statusItem?.button?.toolTip = L10n.t("menu.hint")
-        statusItem?.button?.image = textFlashStatusIcon()
-    }
 
     private func textFlashStatusIcon() -> NSImage {
         let resourceName = isDevBuild ? "MenuBarIconDev" : "MenuBarIcon"

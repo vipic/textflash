@@ -6,6 +6,13 @@ enum PreferencesPage: String, CaseIterable {
     var icon: String {
         switch self { case .general: return "slider.horizontal.3"; case .privacy: return "shield"; case .version: return "arrow.triangle.2.circlepath" }
     }
+
+    func matchesSearch(_ query: String) -> Bool {
+        let searchableText = "\(title) \(L10n.t("settings.search.keywords.\(rawValue)"))"
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy {
+            searchableText.localizedStandardContains(String($0))
+        }
+    }
 }
 
 enum PreferencesTheme: String, CaseIterable {
@@ -72,24 +79,35 @@ struct PreferencesNavigation<Content: View>: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let pages = PreferencesPage.allCases.filter { $0.matchesSearch(query) }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 glyph("magnifyingglass")
                 if editingSearch {
                     TextField(L10n.t("settings.search"), text: $query).textFieldStyle(.plain).focused($searchFocus)
                         .onAppear { searchFocus = true }.onChange(of: searchFocus) { if !$0 { editingSearch = false } }
-                        .onExitCommand { editingSearch = false }
+                        .onExitCommand { query = ""; editingSearch = false }
                 } else {
                     Button { editingSearch = true } label: {
                         Text(query.isEmpty ? L10n.t("settings.search") : query)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(L10n.t("settings.search"))
                 }
+                if !query.isEmpty {
+                    Button { query = "" } label: { glyph("xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.t("settings.search.clear"))
+                }
             }.padding(.horizontal, 5).frame(height: 28)
             .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { editingSearch = true })
-            ForEach(PreferencesPage.allCases.filter { query.isEmpty || $0.title.localizedStandardContains(query) }, id: \.self) { item in
-                Button { editingSearch = false; page = item } label: {
+            if pages.isEmpty {
+                Text(L10n.t("settings.search.noResults"))
+                    .font(.caption).foregroundStyle(SettingsPalette.secondaryText)
+                    .padding(.horizontal, 5)
+            }
+            ForEach(pages, id: \.self) { item in
+                Button { editingSearch = false; query = ""; page = item } label: {
                     HStack(spacing: 7) { glyph(item.icon); Text(item.title); Spacer() }
                         .padding(.horizontal, 5).frame(height: 28)
                         .background(item == page ? SettingsPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 6))

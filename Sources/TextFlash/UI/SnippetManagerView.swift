@@ -15,20 +15,12 @@ struct SnippetManagerView: View {
     @State private var showRenameGroupAlert = false
     @State private var renameTarget: SnippetGroup?
     @State private var pendingGroupDeletion: SnippetGroup?
-    @State private var pendingSnippetDeletion: PendingSnippetDeletion?
     @State private var multipleIDs: Set<UUID> = []
     @State private var confirmBatchDeletion = false
     @State private var pendingImportedGroups: [SnippetGroup]?
     @State private var importExportError: String?
     @State private var isImporting = false
     private let maxImportFileSize = 2 * 1024 * 1024
-
-    private struct PendingSnippetDeletion: Identifiable {
-        let snippet: Snippet
-        let groupID: UUID
-
-        var id: UUID { snippet.id }
-    }
 
     private let sidebarWidth: CGFloat = 196
 
@@ -69,8 +61,8 @@ struct SnippetManagerView: View {
         .background {
             Button("") {
                 if multipleIDs.count > 1 { confirmBatchDeletion = true }
-                else if let id = manager.selectedSnippetID, let groupID = manager.groupID(containing: id), let snippet = manager.groups.first(where: { $0.id == groupID })?.snippets.first(where: { $0.id == id }) {
-                    pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: groupID)
+                else if let item = manager.filteredSnippetItems.first(where: { $0.id == manager.selectedSnippetID }) {
+                    manager.deleteSnippet(item.snippet, fromGroup: item.groupID)
                 }
             }.keyboardShortcut(.delete, modifiers: .command).hidden().disabled(searching || manager.editMode != .inactive)
         }
@@ -121,20 +113,6 @@ struct SnippetManagerView: View {
             }
         } message: {
             Text(L10n.t("snippets.group.delete.message"))
-        }
-        .alert(L10n.t("snippets.delete.title"), isPresented: Binding(
-            get: { pendingSnippetDeletion != nil },
-            set: { if !$0 { pendingSnippetDeletion = nil } }
-        )) {
-            Button(L10n.t("common.cancel"), role: .cancel) { pendingSnippetDeletion = nil }
-            Button(L10n.t("common.delete"), role: .destructive) {
-                if let pending = pendingSnippetDeletion {
-                    manager.deleteSnippet(pending.snippet, fromGroup: pending.groupID)
-                }
-                pendingSnippetDeletion = nil
-            }
-        } message: {
-            Text(L10n.t("snippets.delete.message"))
         }
         .alert(L10n.t("snippets.importExport.failed"), isPresented: Binding(
             get: { importExportError != nil },
@@ -191,6 +169,10 @@ struct SnippetManagerView: View {
             if let feedback {
                 Text(feedback).font(.caption).foregroundColor(GlassPalette.secondaryText)
                     .task(id: feedback) { do { try await Task.sleep(nanoseconds: 3_000_000_000); self.feedback = nil } catch {} }
+            }
+            if manager.canUndoSnippetDeletion {
+                Button(L10n.t("snippets.undo.delete")) { manager.undoSnippetDeletion() }
+                    .buttonStyle(PreferencesButtonStyle())
             }
             HStack(spacing: 6) {
                 toolbarIcon("folder", help: L10n.t("backup.open")) {
@@ -252,13 +234,32 @@ struct SnippetManagerView: View {
         .background(SettingsPalette.hover, in: RoundedRectangle(cornerRadius: 6))
         .overlay { SearchTextCursor().accessibilityHidden(true) }
         .background {
-            if editingSearch {
-                SearchClickBoundary {
+            SnippetNavigationEvents(onOutsideClick: {
+                if editingSearch {
                     searching = false
                     editingSearch = false
                 }
-            }
+            }, onArrow: selectAdjacentSnippet)
         }
+    }
+
+    private func selectAdjacentSnippet(direction: Int) -> Bool {
+        guard manager.editMode == .inactive, !showNewGroupSheet else { return false }
+        let items = manager.filteredSnippetItems
+        guard !items.isEmpty, !searching || direction > 0 else { return false }
+        let index: Int
+        if searching {
+            searching = false
+            editingSearch = false
+            index = 0
+        } else if let current = items.firstIndex(where: { $0.id == manager.selectedSnippetID }) {
+            index = min(max(current + direction, 0), items.count - 1)
+        } else {
+            index = direction > 0 ? 0 : items.count - 1
+        }
+        multipleIDs.removeAll()
+        manager.selectedSnippetID = items[index].id
+        return true
     }
 
     private func toolbarIcon(
@@ -459,36 +460,42 @@ struct SnippetManagerView: View {
         if items.isEmpty {
             emptySnippetState(hasSearch: !manager.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty)
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        let selected = manager.selectedSnippetID == item.snippet.id
-                        let nextSelected = index + 1 < items.count && manager.selectedSnippetID == items[index + 1].snippet.id
-                        VStack(spacing: 0) {
-                            snippetRow(item)
-                                .simultaneousGesture(TapGesture(count: 2).onEnded { manager.editMode = .existing(item.snippet) })
-                                .contextMenu { snippetContextMenu(item.snippet, groupID: item.groupID) }
-                                .draggable("snippet:\(item.id)")
-                                .dropDestination(for: String.self) { values, _ in
-                                    guard let group = manager.groups.first(where: { $0.id == item.groupID }), let source = group.snippets.firstIndex(where: { "snippet:\($0.id)" == values.first }), let target = group.snippets.firstIndex(where: { $0.id == item.id }), source != target else { return false }
-                                    manager.moveSnippet(from: IndexSet(integer: source), to: target + (source < target ? 1 : 0), inGroup: group.id)
-                                    return true
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            let selected = manager.selectedSnippetID == item.snippet.id
+                            let nextSelected = index + 1 < items.count && manager.selectedSnippetID == items[index + 1].snippet.id
+                            VStack(spacing: 0) {
+                                snippetRow(item)
+                                    .simultaneousGesture(TapGesture(count: 2).onEnded { manager.editMode = .existing(item.snippet) })
+                                    .contextMenu { snippetContextMenu(item.snippet, groupID: item.groupID) }
+                                    .draggable("snippet:\(item.id)")
+                                    .dropDestination(for: String.self) { values, _ in
+                                        guard let group = manager.groups.first(where: { $0.id == item.groupID }), let source = group.snippets.firstIndex(where: { "snippet:\($0.id)" == values.first }), let target = group.snippets.firstIndex(where: { $0.id == item.id }), source != target else { return false }
+                                        manager.moveSnippet(from: IndexSet(integer: source), to: target + (source < target ? 1 : 0), inGroup: group.id)
+                                        return true
+                                    }
+                                if index != items.indices.last {
+                                    Rectangle().fill(GlassPalette.border).frame(height: 0.5).accessibilityHidden(true)
+                                        .padding(.leading, 12)
+                                        .padding(.trailing, 12)
+                                        .opacity(selected || nextSelected ? 0 : 1)
                                 }
-                            if index != items.indices.last {
-                                Rectangle().fill(GlassPalette.border).frame(height: 0.5).accessibilityHidden(true)
-                                    .padding(.leading, 12)
-                                    .padding(.trailing, 12)
-                                    .opacity(selected || nextSelected ? 0 : 1)
                             }
+                            .id(item.id)
                         }
                     }
+                    .background(GlassPalette.field)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                 }
-                .background(GlassPalette.field)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                .scrollIndicators(.never)
+                .onChange(of: manager.selectedSnippetID) { id in
+                    if let id { proxy.scrollTo(id) }
+                }
             }
-            .scrollIndicators(.never)
         }
     }
 
@@ -553,7 +560,7 @@ struct SnippetManagerView: View {
         Divider()
         Button(L10n.t("common.delete"), role: .destructive) {
             if multipleIDs.count > 1 && multipleIDs.contains(snippet.id) { confirmBatchDeletion = true }
-            else { pendingSnippetDeletion = PendingSnippetDeletion(snippet: snippet, groupID: groupID) }
+            else { manager.deleteSnippet(snippet, fromGroup: groupID) }
         }
     }
 
@@ -763,13 +770,14 @@ struct SnippetManagerView: View {
 
 // MARK: - Soft Glass Components
 
-// macOS 的按钮和空白区域不一定接管 first responder。观察点击位置而不拦截事件，
-// 让原来的选择、双击、右键菜单和拖拽仍收到同一次鼠标操作。
-private struct SearchClickBoundary: NSViewRepresentable {
+// 只观察当前片段窗口的事件。点击仍照常交还给原控件。
+private struct SnippetNavigationEvents: NSViewRepresentable {
     let onOutsideClick: () -> Void
+    let onArrow: (Int) -> Bool
 
     final class BoundaryView: NSView {
         var onOutsideClick: (() -> Void)?
+        var onArrow: ((Int) -> Bool)?
         private var monitor: Any?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -778,8 +786,17 @@ private struct SearchClickBoundary: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stopMonitoring()
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, window.attachedSheet == nil else { return event }
+                if event.type == .keyDown {
+                    guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                          (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+                    switch event.specialKey {
+                    case .downArrow: return self.onArrow?(1) == true ? nil : event
+                    case .upArrow: return self.onArrow?(-1) == true ? nil : event
+                    default: return event
+                    }
+                }
                 if !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) {
                     self.onOutsideClick?()
                 }
@@ -794,7 +811,10 @@ private struct SearchClickBoundary: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> BoundaryView { BoundaryView() }
-    func updateNSView(_ view: BoundaryView, context: Context) { view.onOutsideClick = onOutsideClick }
+    func updateNSView(_ view: BoundaryView, context: Context) {
+        view.onOutsideClick = onOutsideClick
+        view.onArrow = onArrow
+    }
     static func dismantleNSView(_ view: BoundaryView, coordinator: ()) { view.stopMonitoring() }
 }
 

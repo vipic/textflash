@@ -36,8 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             presentFirstLaunchWindowIfNeeded()
             showPendingUpdateErrorIfNeeded()
             Task { @MainActor in
-                guard updateWindow == nil, let available = try? await UpdateChecker.shared.checkForUpdate(), updateWindow == nil else { return }
-                presentUpdate(available)
+                _ = try? await UpdateChecker.shared.checkForUpdate()
+                MenuBarManager.shared.updateMenuState()
             }
         }
 
@@ -395,10 +395,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showUpdateWindow() {
         guard !UpdateChecker.shared.isDevBuild else { return }
-        presentUpdate(nil)
-    }
-
-    private func presentUpdate(_ available: UpdateChecker.UpdateResult?) {
         if let existing = updateWindow {
             presentWindow(existing)
             return
@@ -445,8 +441,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor [self, hostingView, window] in
             let checked: UpdateChecker.UpdateResult?
             do {
-                if let available { checked = available }
-                else { checked = try await UpdateChecker.shared.checkForUpdate(force: true) }
+                checked = try await UpdateChecker.shared.checkForUpdate(force: true)
+                MenuBarManager.shared.updateMenuState()
             } catch {
                 hostingView.rootView = UpdateView(state: .error(error.localizedDescription), releaseNotes: nil, currentVersion: nil, latestVersion: nil, onCancel: { [weak window] in window?.close() })
                 return

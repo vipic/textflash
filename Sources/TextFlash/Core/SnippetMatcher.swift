@@ -59,6 +59,15 @@ private final class Trie {
 struct SnippetMatch: Equatable {
     let abbreviation: String
     let expansion: String
+
+    func startsAtWordBoundary(in buffer: String) -> Bool {
+        guard let start = buffer.index(buffer.endIndex, offsetBy: -abbreviation.count, limitedBy: buffer.startIndex),
+              start > buffer.startIndex else {
+            return true
+        }
+        let previous = buffer[buffer.index(before: start)]
+        return !previous.isLetter && !previous.isNumber && previous != "_"
+    }
 }
 
 final class SnippetMatcher {
@@ -92,13 +101,15 @@ final class SnippetMatcher {
         return nil
     }
 
-    func trimToPossibleSuffix(_ buffer: String) -> String {
+    // 保留可能的缩写前缀及其前一个字符；即使尚未输入前缀，也保留最后一个字符。
+    func trimKeepingBoundaryContext(_ buffer: String) -> String {
+        var contextStart = buffer.startIndex
         for i in buffer.indices {
-            let suffix = String(buffer[i...])
-            if trie.search(suffix).matched {
-                return suffix
+            if trie.search(String(buffer[i...])).matched {
+                return String(buffer[contextStart...])
             }
+            contextStart = i
         }
-        return ""
+        return String(buffer[contextStart...])
     }
 }

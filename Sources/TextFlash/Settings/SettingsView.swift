@@ -7,8 +7,10 @@ struct SettingsView: View {
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @State private var launchAtLogin = LoginItemController.isEnabled
     @State private var settingsErrorMessage: String?
-    @State private var showExclusions = false
+    @State private var appList: SettingsAppList?
     @State private var exclusionsCount = EventController.shared.excludedBundleIDs.count
+    @State private var unicodeCount = EventController.shared.unicodeBundleIDs.count
+    @State private var showsAdvancedCompatibility = false
 
     @State private var page = PreferencesPage.general
     @AppStorage(PreferencesTheme.key) private var theme = PreferencesTheme.automatic
@@ -35,6 +37,10 @@ struct SettingsView: View {
                         permissionSection
                         PreferencesDivider(); exclusionSection
                     }
+                    PreferencesGroup(title: L10n.t("settings.compatibility.title")) {
+                        unicodeSection
+                        PreferencesDivider(); deletionDelaySection
+                    }
                 case .version:
                     versionSection.background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -44,8 +50,8 @@ struct SettingsView: View {
         .buttonStyle(PreferencesButtonStyle())
         .tint(SettingsPalette.accent)
         .onChange(of: theme) { $0.apply() }
-        .sheet(isPresented: $showExclusions) {
-            ExcludedAppsSettingsView()
+        .sheet(item: $appList) { list in
+            AppListSettingsView(list: list)
         }
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -53,6 +59,9 @@ struct SettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             exclusionsCount = EventController.shared.excludedBundleIDs.count
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .textFlashUnicodeAppsDidChange)) { _ in
+            unicodeCount = EventController.shared.unicodeBundleIDs.count
         }
         .alert(L10n.t("snippets.operation.failed"), isPresented: Binding(
             get: { settingsErrorMessage != nil },
@@ -143,7 +152,7 @@ struct SettingsView: View {
             icon: "nosign.app",
             title: L10n.t("settings.exclusions.title"),
             subtitle: L10n.t("settings.exclusions.subtitle"),
-            action: { showExclusions = true }
+            action: { appList = .exclusions }
         ) {
             HStack(spacing: 8) {
                 InfoPopoverButton(
@@ -159,11 +168,50 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                     .background(Capsule().fill(Color.secondary.opacity(0.12)))
 
-                Button(L10n.t("settings.exclusions.manage")) {
-                    showExclusions = true
-                }
+                Button(L10n.t("settings.exclusions.manage")) { appList = .exclusions }
             }
         }
+    }
+
+    private var unicodeSection: some View {
+        SettingsSection(
+            icon: "character.cursor.ibeam",
+            title: L10n.t("settings.unicode.title"),
+            subtitle: L10n.t("settings.unicode.subtitle"),
+            action: { appList = .unicode }
+        ) {
+            HStack(spacing: 8) {
+                Text("\(unicodeCount)").monospacedDigit().foregroundStyle(SettingsPalette.secondaryText)
+                Button(L10n.t("settings.exclusions.manage")) { appList = .unicode }
+            }
+        }
+    }
+
+    private var deletionDelaySection: some View {
+        DisclosureGroup(isExpanded: $showsAdvancedCompatibility) {
+            SettingsSection(
+                icon: "timer",
+                title: L10n.t("settings.deletionDelay.title"),
+                subtitle: L10n.t("settings.deletionDelay.subtitle")
+            ) {
+                HStack(spacing: 8) {
+                    Stepper(value: Binding(
+                        get: { min(max(settings.deletionSettleDelayPerCharacter, 0), 200) },
+                        set: { settings.deletionSettleDelayPerCharacter = $0 }
+                    ), in: 0...200, step: 5) {
+                        Text(L10n.f("settings.deletionDelay.value", settings.deletionSettleDelayPerCharacter.formatted()))
+                            .monospacedDigit()
+                    }
+                    .accessibilityLabel(L10n.t("settings.deletionDelay.title"))
+                    Button(L10n.t("settings.deletionDelay.reset")) { settings.deletionSettleDelayPerCharacter = 20 }
+                        .disabled(settings.deletionSettleDelayPerCharacter == 20)
+                }
+            }
+        } label: {
+            Text(L10n.t("settings.compatibility.advanced"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private var versionSection: some View {
@@ -227,10 +275,33 @@ private struct InfoPopoverButton: View {
     }
 }
 
-private struct ExcludedAppsSettingsView: View {
+private enum SettingsAppList: String, Identifiable {
+    case exclusions, unicode
+
+    var id: Self { self }
+    var icon: String { self == .exclusions ? "nosign.app" : "character.cursor.ibeam" }
+    var changeNotification: Notification.Name { self == .exclusions ? .textFlashExclusionsDidChange : .textFlashUnicodeAppsDidChange }
+    var bundleIDs: Set<String> {
+        get { self == .exclusions ? EventController.shared.excludedBundleIDs : EventController.shared.unicodeBundleIDs }
+        nonmutating set {
+            if self == .exclusions { EventController.shared.excludedBundleIDs = newValue }
+            else { EventController.shared.unicodeBundleIDs = newValue }
+        }
+    }
+
+    func label(_ suffix: String) -> String { L10n.t("\(rawValue).\(suffix)") }
+}
+
+private struct AppListSettingsView: View {
+    let list: SettingsAppList
     @Environment(\.dismiss) private var dismiss
-    @State private var bundleIDs = EventController.shared.excludedBundleIDs.sorted()
+    @State private var bundleIDs: [String]
     @State private var errorMessage: String?
+
+    init(list: SettingsAppList) {
+        self.list = list
+        _bundleIDs = State(initialValue: list.bundleIDs.sorted())
+    }
 
     var body: some View {
         ZStack {
@@ -246,7 +317,7 @@ private struct ExcludedAppsSettingsView: View {
         }
         .frame(width: 520, height: 420)
         .scrollIndicators(.hidden)
-        .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: list.changeNotification)) { _ in
             refresh()
         }
         .alert(L10n.t("exclusions.addFailed.title"), isPresented: Binding(
@@ -261,14 +332,14 @@ private struct ExcludedAppsSettingsView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "nosign.app")
+            Image(systemName: list.icon)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(SettingsPalette.accent)
                 .frame(width: 30, height: 30)
                 .background(SettingsPalette.accent.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            Text(L10n.t("exclusions.title"))
+            Text(list.label("title"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(SettingsPalette.primaryText)
 
@@ -283,7 +354,7 @@ private struct ExcludedAppsSettingsView: View {
                     chooseApplication()
                 }
 
-                sheetIconButton("trash", help: L10n.t("exclusions.clear"), disabled: bundleIDs.isEmpty) {
+                sheetIconButton("trash", help: list.label("clear"), disabled: bundleIDs.isEmpty) {
                     clearAll()
                 }
 
@@ -303,7 +374,7 @@ private struct ExcludedAppsSettingsView: View {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 30, weight: .light))
                     .foregroundColor(SettingsPalette.mutedText.opacity(0.55))
-                Text(L10n.t("exclusions.empty"))
+                Text(list.label("empty"))
                     .font(.system(size: 13))
                     .foregroundColor(SettingsPalette.secondaryText)
             }
@@ -353,8 +424,8 @@ private struct ExcludedAppsSettingsView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(PreferencesButtonStyle(plain: true))
-            .accessibilityLabel("\(L10n.t("exclusions.remove")) \(appName(for: bundleID))")
-            .help(L10n.t("exclusions.remove"))
+            .accessibilityLabel("\(list.label("remove")) \(appName(for: bundleID))")
+            .help(list.label("remove"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -390,14 +461,10 @@ private struct ExcludedAppsSettingsView: View {
         panel.allowedContentTypes = [.applicationBundle]
 
         guard panel.runModal() == .OK else { return }
-        var values = EventController.shared.excludedBundleIDs
-        for url in panel.urls {
-            if let bundleID = Bundle(url: url)?.bundleIdentifier {
-                values.insert(bundleID)
-            }
-        }
-        EventController.shared.excludedBundleIDs = values
-        refresh()
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        if !ids.isEmpty { list.bundleIDs.formUnion(ids); refresh() }
+        let skippedCount = panel.urls.count - ids.count
+        if skippedCount > 0 { errorMessage = L10n.f("settings.apps.skipped", skippedCount) }
     }
 
     private func addCurrentApplication() {
@@ -405,22 +472,22 @@ private struct ExcludedAppsSettingsView: View {
             errorMessage = L10n.t("exclusions.addFailed.message")
             return
         }
-        EventController.shared.excludedBundleIDs.insert(app.bundleID)
+        list.bundleIDs.insert(app.bundleID)
         refresh()
     }
 
     private func remove(_ bundleID: String) {
-        EventController.shared.excludedBundleIDs.remove(bundleID)
+        list.bundleIDs.remove(bundleID)
         refresh()
     }
 
     private func clearAll() {
-        EventController.shared.excludedBundleIDs = []
+        list.bundleIDs = []
         refresh()
     }
 
     private func refresh() {
-        bundleIDs = EventController.shared.excludedBundleIDs.sorted()
+        bundleIDs = list.bundleIDs.sorted()
     }
 
     private func appName(for bundleID: String) -> String {

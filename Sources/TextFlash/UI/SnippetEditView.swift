@@ -163,7 +163,6 @@ struct SnippetEditView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!AbbreviationRule.accepts(trimmedAbbreviation) || selectedGroupID == nil
                       || trimmedExpandedText.isEmpty
-                      || trimmedDescription.isEmpty
                       || hasAbbreviationConflict)
         }
         .padding(.horizontal, 16)
@@ -304,12 +303,7 @@ struct SnippetEditView: View {
                 .padding(.vertical, 10)
                 .background(EditPalette.field)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(trimmedDescription.isEmpty && !description.isEmpty ? EditPalette.warning.opacity(0.42) : EditPalette.border))
-            if trimmedDescription.isEmpty {
-                Text(L10n.t("edit.description.required"))
-                    .font(.caption)
-                    .foregroundColor(EditPalette.warning)
-            }
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(EditPalette.border))
         }
     }
 
@@ -340,7 +334,6 @@ struct SnippetEditView: View {
 
         guard AbbreviationRule.accepts(abbr),
               !expanded.isEmpty,
-              !desc.isEmpty,
               !hasAbbreviationConflict,
               let gid = selectedGroupID
         else { return }

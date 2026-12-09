@@ -185,12 +185,9 @@ final class DatabaseManager {
         lock.lock(); defer { lock.unlock() }
         guard initializationError == nil else { return false }
         guard execute("BEGIN IMMEDIATE TRANSACTION;") else { return false }
-        if body() {
-            return execute("COMMIT;")
-        } else {
-            execute("ROLLBACK;")
-            return false
-        }
+        if body(), execute("COMMIT;") { return true }
+        execute("ROLLBACK;")
+        return false
     }
 
     /// 执行参数化 SQL（带闭包绑定参数）
@@ -371,10 +368,10 @@ final class DatabaseManager {
     }
 
     @discardableResult
-    func insertSnippet(id: UUID, groupID: UUID, abbreviation: String, expandedText: String, description: String, sortOrder: Int) -> Bool {
+    func insertSnippet(id: UUID, groupID: UUID, abbreviation: String, expandedText: String, description: String, sortOrder: Int, updatedAt: Date? = nil) -> Bool {
         executeParam("""
             INSERT INTO snippets (id, group_id, abbreviation, expanded_text, description, sort_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, strftime('%s', 'now'), strftime('%s', 'now'));
+            VALUES (?, ?, ?, ?, ?, ?, strftime('%s', 'now'), COALESCE(?, strftime('%s', 'now')));
         """) { s in
             sqlite3_bind_text(s, 1, id.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(s, 2, groupID.uuidString, -1, SQLITE_TRANSIENT)
@@ -382,6 +379,24 @@ final class DatabaseManager {
             sqlite3_bind_text(s, 4, expandedText, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(s, 5, description, -1, SQLITE_TRANSIENT)
             sqlite3_bind_int(s, 6, Int32(sortOrder))
+            if let updatedAt { sqlite3_bind_double(s, 7, updatedAt.timeIntervalSince1970) } else { sqlite3_bind_null(s, 7) }
+        }
+    }
+
+    func restoreSnippet(_ snippet: Snippet, groupID: UUID, orderedIDs: [UUID]) -> Bool {
+        guard let index = orderedIDs.firstIndex(of: snippet.id) else { return false }
+        return transaction {
+            guard insertSnippet(id: snippet.id, groupID: groupID, abbreviation: snippet.abbreviation,
+                                expandedText: snippet.expandedText, description: snippet.description,
+                                sortOrder: index, updatedAt: snippet.updatedAt) else { return false }
+            for (order, id) in orderedIDs.enumerated() where id != snippet.id {
+                guard executeParam("UPDATE snippets SET sort_order = ? WHERE id = ? AND group_id = ?;", bind: { s in
+                    sqlite3_bind_int(s, 1, Int32(order))
+                    sqlite3_bind_text(s, 2, id.uuidString, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_text(s, 3, groupID.uuidString, -1, SQLITE_TRANSIENT)
+                }) else { return false }
+            }
+            return true
         }
     }
 

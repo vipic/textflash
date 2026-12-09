@@ -20,15 +20,41 @@ import Testing
     matcher.insert(abbreviation: "addr", expansion: "123 Main")
 
     #expect(matcher.match(in: "ad") == nil)
-    #expect(matcher.trimToPossibleSuffix("xxad") == "ad")
+    #expect(matcher.trimKeepingBoundaryContext("xxad") == "xad")
 }
 
-@Test func matcherClearsImpossibleBuffer() {
+@Test func matcherKeepsLastCharacterWhenNoPrefixIsPossible() {
     let matcher = SnippetMatcher()
     matcher.insert(abbreviation: "addr", expansion: "123 Main")
 
     #expect(matcher.match(in: "xyz") == nil)
-    #expect(matcher.trimToPossibleSuffix("xyz") == "")
+    #expect(matcher.trimKeepingBoundaryContext("xyz") == "z")
+    #expect(matcher.trimKeepingBoundaryContext("") == "")
+}
+
+@Test(arguments: [
+    ("", true), ("寄到：", true), ("寄到 ", true),
+    ("my", false), ("9", false), ("_", false), ("寄到", false),
+])
+func matcherPreservesWordBoundaryAcrossKeystrokes(prefix: String, expectedBoundary: Bool) throws {
+    let matcher = SnippetMatcher()
+    matcher.insert(abbreviation: "addr", expansion: "123 Main")
+    var buffer = ""
+    for character in prefix + "add" {
+        if AbbreviationRule.delimiters.contains(character) {
+            buffer = ""
+        } else {
+            buffer.append(character)
+            #expect(matcher.match(in: buffer) == nil)
+            buffer = matcher.trimKeepingBoundaryContext(buffer)
+        }
+    }
+    buffer.append("r")
+
+    // 任意位置仍能命中；仅词边界还要检查缓冲中保留的前一个字符。
+    let match = try #require(matcher.match(in: buffer))
+    #expect(match.abbreviation == "addr")
+    #expect(match.startsAtWordBoundary(in: buffer) == expectedBoundary)
 }
 
 @Test func matcherRemovesAbbreviation() {
@@ -49,7 +75,7 @@ import Testing
     matcher.remove(abbreviation: "abc")
     // abc 仍是 abcd 的有效前缀，不能提前展开其较短后缀 bc。
     #expect(matcher.match(in: "xabc") == nil)
-    #expect(matcher.trimToPossibleSuffix("xabc") == "abc")
+    #expect(matcher.trimKeepingBoundaryContext("xabc") == "xabc")
     #expect(matcher.match(in: "xabcd") == SnippetMatch(abbreviation: "abcd", expansion: "longer"))
 }
 
@@ -65,7 +91,7 @@ import Testing
     matcher.remove(abbreviation: "👩🏽‍💻")
     #expect(matcher.match(in: "输入👩🏽‍💻你") != nil)
     matcher.remove(abbreviation: "不存在")
-    #expect(matcher.trimToPossibleSuffix("输入👩🏽‍💻") == "👩🏽‍💻")
+    #expect(matcher.trimKeepingBoundaryContext("输入👩🏽‍💻") == "入👩🏽‍💻")
 }
 
 @Test func matcherReplacementAndClearDiscardStaleExpansions() {
@@ -75,7 +101,7 @@ import Testing
     #expect(matcher.match(in: "sig")?.expansion == "new")
     matcher.clear()
     #expect(matcher.match(in: "sig") == nil)
-    #expect(matcher.trimToPossibleSuffix("si") == "")
+    #expect(matcher.trimKeepingBoundaryContext("si") == "i")
     #expect(matcher.match(in: "") == nil)
     matcher.insert(abbreviation: "sig", expansion: "fresh")
     #expect(matcher.match(in: "sig")?.expansion == "fresh")

@@ -11,6 +11,7 @@ final class UpdateChecker {
     private let session: URLSession
     private let lastCheckKey = "TextFlashLastUpdateCheck"
     private let lastReleaseNotesKey = "TextFlashLastReleaseNotes"
+    private let availableUpdateKey = "TextFlashAvailableUpdateTag"
     private let checkInterval: TimeInterval = 86_400
     private let defaults: UserDefaults
 
@@ -69,6 +70,7 @@ final class UpdateChecker {
         guard Self.isNewer(tag: release.tag_name, than: currentVersion) else {
             defaults.set(now, forKey: lastCheckKey)
             cacheResult(release)
+            defaults.removeObject(forKey: availableUpdateKey)
             return nil
         }
 
@@ -77,6 +79,7 @@ final class UpdateChecker {
             throw UpdateError.checkFailed
         }
 
+        defaults.set(release.tag_name, forKey: availableUpdateKey)
         defaults.set(now, forKey: lastCheckKey)
         return UpdateResult(
             currentVersion: currentVersion,
@@ -86,6 +89,11 @@ final class UpdateChecker {
             downloadSize: dmg.size,
             htmlURL: release.html_url
         )
+    }
+
+    var hasAvailableUpdate: Bool {
+        guard !isDevBuild, let tag = defaults.string(forKey: availableUpdateKey) else { return false }
+        return Self.isNewer(tag: tag, than: currentVersionString())
     }
 
     func cachedReleaseNotes() -> String? {
