@@ -97,9 +97,12 @@ enum UpdateInstallScriptBuilder {
         if ! CANDIDATE_REQ=$(read_requirement "$CANDIDATE"); then
             fail_update "无法读取更新包的签名要求，拒绝自动更新"
         fi
-        if [ "$CANDIDATE_REQ" != "$CURRENT_REQ" ] ||
-           ! /usr/bin/codesign --verify --strict --test-requirement="$CURRENT_REQ" "$CANDIDATE" 2>/dev/null; then
+        if [ "$CANDIDATE_REQ" != "$CURRENT_REQ" ]; then
             fail_update "更新包签名身份与当前 App 不匹配，拒绝自动更新。请手动下载：https://github.com/vipic/textflash/releases/latest"
+        fi
+        # codesign 要求内联的签名条件以等号开头，否则会当作文件路径读取。
+        if ! /usr/bin/codesign --verify --strict --test-requirement="=$CURRENT_REQ" "$CANDIDATE" 2>/dev/null; then
+            fail_update "无法按当前 App 的签名要求验证更新包，已取消安装。请手动下载：https://github.com/vipic/textflash/releases/latest"
         fi
 
         if kill -0 "$CURRENT_PID" 2>/dev/null; then

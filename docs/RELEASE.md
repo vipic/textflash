@@ -86,7 +86,7 @@ mise run logs:release -- --full  # 完整日志
 - 检查：`UpdateChecker` 请求 GitHub `repos/vipic/textflash/releases/latest`，非强制模式 24 小时一次，开发版直接跳过；只取第一个 `.dmg` 资产。后台发现新版本仅标记菜单栏图标和菜单项，不打开窗口；上次发现的新版本在检查间隔内仍会标记，安装后版本已不低于该版本时不再显示。手动检查仍会打开更新窗口。
 - 下载：仅 HTTPS，`expectedContentLength` 与累计字节均不超过 300 MB，字节数与 Release 声明不一致即失败，进度回调事件驱动。
 - 安装：每次下载使用独立的 `0700` 临时目录，DMG 和安装脚本以 `0600` 创建；安装时用 `/usr/bin/nohup` 拉起 Bash，再退出应用。脚本参数为 `dmg 目标App 期望版本 当前PID 诊断目录`。旧进程 10 秒内未退出则记录错误并停止，不挂载或替换；替换前再次检查。helper 退出时清理临时文件，诊断保留在应用数据目录。
-- 安装校验：挂载 DMG → 确认存在 `TextFlash.app` → `CFBundleIdentifier == com.nekutai.textflash` → `CFBundleShortVersionString == 期望版本` → `codesign --verify --deep --strict` → 拒绝 `Signature=adhoc` → 要求双方 designated requirement 可读且一致，再用当前 App 的 requirement 验证候选包。无法验证或签名轮换导致 requirement 变化时，中止自动安装；请从正式发布页手动下载并核验。
+- 安装校验：挂载 DMG → 确认存在 `TextFlash.app` → `CFBundleIdentifier == com.nekutai.textflash` → `CFBundleShortVersionString == 期望版本` → `codesign --verify --deep --strict` → 拒绝 `Signature=adhoc` → 要求双方 designated requirement 可读且一致，再用当前 App 的 requirement 验证候选包。传给 `codesign --test-requirement` 的内联条件以 `=` 开头，身份不一致与验证失败分别报告。无法验证或签名轮换导致 requirement 变化时，中止自动安装；请从正式发布页手动下载并核验。
 - 替换：`mv` 旧 App 为同目录隐藏备份 → `cp -R` 新 App → 复核版本 → 删除备份；复制失败或版本不符时恢复旧 App 并写错误报告。
 - 诊断：日志 `~/Library/Application Support/TextFlash/update.log`；错误写入同目录 `update_error.txt`，下次启动读取前 2 KB 展示后删除。若安装日志可读取，错误窗口提供「在 Finder 中显示安装日志」，直接定位日志文件。日志与错误只包含路径/版本/校验结论，不包含用户内容。
 

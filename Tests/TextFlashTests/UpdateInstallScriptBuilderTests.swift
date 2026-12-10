@@ -42,7 +42,7 @@ func updateHelperUsesRuntimePathsAndChecksIdentity(_ mode: String) throws {
         case "$1" in
             --verify)
                 if [[ $3 == --test-requirement=* ]]; then
-                    [[ $3 == '--test-requirement=identifier "com.nekutai.textflash" and certificate leaf = H"abcd"' && $MODE != requirementRejected ]]
+                    [[ $3 == '--test-requirement==identifier "com.nekutai.textflash" and certificate leaf = H"abcd"' && $MODE != requirementRejected ]]
                 else [[ $2 == --deep ]]; fi;;
             -dv) return 0;;
             -dr)
@@ -88,6 +88,12 @@ func updateHelperUsesRuntimePathsAndChecksIdentity(_ mode: String) throws {
         let reason = try String(contentsOf: errorFile, encoding: .utf8)
         let reasonText = mode == "processAlive" ? "旧进程" : (mode == "badVersion" ? "版本" : "签名")
         #expect(reason.contains(reasonText))
+        if mode == "requirementRejected" {
+            #expect(reason.contains("无法按当前 App 的签名要求验证更新包"))
+        }
+        if mode == "otherSigner" || mode == "rotated" {
+            #expect(reason.contains("签名身份与当前 App 不匹配"))
+        }
         let attributes = try fm.attributesOfItem(atPath: errorFile.path)
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
     }
