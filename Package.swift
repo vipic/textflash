@@ -13,6 +13,7 @@ let package = Package(
             name: "TextFlash",
             targets: ["TextFlash"]
         ),
+        .executable(name: "TextFlashE2E", targets: ["TextFlashE2E"]),
         .executable(
             name: "TextFlashReleaseSmoke",
             targets: ["TextFlashReleaseSmoke"]
@@ -32,6 +33,7 @@ let package = Package(
             dependencies: ["TextFlash"],
             path: "Tests/TextFlashTests"
         ),
+        .executableTarget(name: "TextFlashE2E", linkerSettings: [.linkedFramework("AppKit")]),
         .executableTarget(
             name: "TextFlashReleaseSmoke",
             path: "Sources/TextFlashReleaseSmoke",

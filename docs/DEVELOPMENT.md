@@ -83,9 +83,48 @@ mise run deploy   # 等价于 ./deploy.sh
 - 框架：Swift Testing（`import Testing`），测试目标 `Tests/TextFlashTests`。
 - 现有覆盖：Trie 匹配（前缀等待、最长后缀、共享前缀删除、Unicode 字素）、变量处理（日期/剪贴板/转义/诊断）、片段 JSON 校验与规范化、CLI 参数解析、数据库失败与迁移、AX 写入快照判定（识别静默失败）、更新安装脚本契约、更新诊断读取上限、资源包候选路径、版本号显示回退、签名配置（脚本不得出现 ad-hoc 回退）。
 - 脚本测试：`Tests/Scripts/` 下的恢复行为与发布门禁用例，全部在临时目录运行，不触碰真实应用数据。
-- 不为 UI 外观写单测或快照；涉及页面流程时使用仓库既有脚本入口或人工验收。
+- 不为 UI 外观写单测或快照；涉及页面流程时可按需运行 `mise run e2e`。
 
 新增测试按风险取舍：纯逻辑、稳定契约、安全边界与缺陷回归优先；静态配置与简单透传用构建或验收覆盖。
+
+## 用户端回归验收
+
+```bash
+mise run e2e
+mise run e2e -- --list
+mise run e2e -- --desktop
+mise run e2e -- --desktop fixture-web fixture-panel
+mise run e2e -- --external --list
+mise run e2e -- --artifacts --list
+```
+
+默认 `mise run e2e` 只跑后台用例，不开窗口、不改变前台应用、不重启 Dev。请在桌面空闲时用 `mise run e2e -- --desktop` 运行含桌面场景的整套用例。桌面套件使用仓库自带的 AppKit 与 WebView 测试应用，无需安装第三方应用或准备产品账号。合成输入通过正在运行的 TextFlash 监听处理，再检查输入框的实际内容。桌面测试包括普通输入框、密码框、搜索框、多行备注和本地网页。标准窗口、缺失焦点和菜单项代理焦点在 AppKit 或 WebView 中不能稳定重现时，直接向生产焦点判定规则传入合成状态，报告将此类案例标为「规则验证」。跨进程浮窗另外启动一个后台观察窗口，断言展开落在前方浮窗且后台内容保持原样。
+
+脚本不等待交互，后台报告写入 `.local/e2e-report.md`，显式桌面套件写入 `.local/e2e-desktop-report.md`。可用 `TEXTFLASH_E2E_REPORT` 指定报告路径。退出码 0 表示所选案例全部通过，1 表示有失败，2 表示有阻塞。终端只显示结果摘要和报告路径，有失败或阻塞时同时列出对应案例与原因。完整报告只包含案例结果和原因，不保存测试输入或进程日志。
+
+### 隔离桌面
+
+`mise run e2e:isolated` 在另一台 Mac 或预先配置的 macOS 虚拟机运行 `--desktop` 的全部 18 项。测试机需有已登录的专用图形用户、Xcode 工具链、mise、按项目签名链路部署并授权的 TextFlash Dev，以及该用户可用的非交互 SSH 登录。需预先信任测试机的 SSH 主机密钥。可在虚拟化工具支持时无窗口运行虚拟机，桌面焦点仍在虚拟机内部。
+
+配置 `TEXTFLASH_E2E_SSH_HOST` 为测试机的 SSH 主机别名或 `用户@主机`，配置 `TEXTFLASH_E2E_REMOTE_ROOT` 为测试机上的工作区绝对路径（无空格）。先用现有工作区同步方式使两边源码一致，包括需要测试的未提交改动。入口校验工作区文件内容和机器身份，通过测试机的图形会话启动任务。报告保存到本机 `.local/e2e-isolated-report.md`，并保留测试退出码。缺少测试机、会话、签名或权限时会停止或记录阻塞，整个入口不会在发起端启动桌面测试。
+
+CLI 导入、导出及备份仅操作临时目录中的合成片段。调试构建通过 `TEXTFLASH_E2E_STORAGE` 将数据库与快照重定向到同一临时路径。桌面测试默认从 `~/Applications/TextFlash Dev.app` 复制临时副本，可通过 `TEXTFLASH_E2E_DEV_APP` 指定已签名的 Dev 应用。副本使用当前工作区构建，并在签名后验证它仍满足原 Dev 的 designated requirement。它使用隔离数据库和偏好域。驱动与监听器使用同一 Dev 签名身份，因此原生测试窗口自身无需辅助功能权限。
+
+授权检查通过后，脚本会暂停原 Dev 进程以避免重复监听，结束时重启它。若正式版还在运行、系统拒绝授予 Dev 辅助功能或发送事件权限、窗口无法获得焦点，报告会记录阻塞。
+
+制品测试从 `mise run e2e -- --artifacts` 单独运行。签名候选包通过 `TEXTFLASH_E2E_DMG` 和 `TEXTFLASH_E2E_VERSION` 提供。升级案例还需要 `TEXTFLASH_E2E_PREVIOUS_APP` 指向旧版签名 App。升级将旧 App 和 DMG 复制到临时目录，调用实际安装脚本，再核对新版本、签名和重启进程。
+
+特定应用版本的兼容性复验可用 `mise run e2e -- --external`，在独立桌面测试账户中运行。将 `TEXTFLASH_E2E_TEST_ACCOUNT` 设为该账户的短用户名，并用 `TEXTFLASH_E2E_SCENARIOS` 指向场景目录。文件名为案例 ID 加 `.json`，例如 `onepassword-main.json`。配置指向已运行应用里的空白合成场景。驱动要求窗口标题和字段辅助功能标识符均精确匹配，且可确认该字段聚焦、可写、无原有内容。可选快捷键用于打开搜索界面。驱动只写固定合成缩写，核对结果后清除测试内容，不会保存条目或发送草稿。
+
+```json
+{
+  "bundleID": "com.1password.1password",
+  "windowTitle": "独立测试账户中的窗口标题",
+  "fieldIdentifier": "测试机上搜索框的 AXIdentifier"
+}
+```
+
+若目标场景需要快捷键，则增添 `"shortcut": {"keyCode": 49, "modifiers": ["command", "shift"]}`，并按测试机实际快捷键调整。缺少定位配置、窗口不匹配、系统没有授权或缺少签名制品时，脚本自动记录阻塞并继续。设置案例验证搜索无结果，片段管理案例验证合成片段可搜索。`mise run check` 验证清单和编译测试驱动。
 
 ## 常见陷阱
 

@@ -70,6 +70,19 @@ enum DeletionDelay {
     }
 }
 
+enum AppPreferences {
+    private static let isolatedSuite: String? = {
+#if DEBUG
+        if let suite = ProcessInfo.processInfo.environment["TEXTFLASH_E2E_DEFAULTS"],
+           suite.hasPrefix("com.nekutai.textflash.e2e-prefs.") { return suite }
+#endif
+        return nil
+    }()
+
+    static var isIsolated: Bool { isolatedSuite != nil }
+    static let defaults = isolatedSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+}
+
 enum AppSettingsKeys {
     static let hasPresentedSnippetWindow = "TextFlashHasPresentedSnippetWindow"
     static let language = "TextFlashAppLanguage"
@@ -86,42 +99,42 @@ final class AppSettings: ObservableObject {
 
     @Published var language: AppLanguage {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: AppSettingsKeys.language)
+            AppPreferences.defaults.set(language.rawValue, forKey: AppSettingsKeys.language)
             NotificationCenter.default.post(name: .textFlashLanguageDidChange, object: self)
         }
     }
     @Published var deletionSettleDelayPerCharacter: Double {
         didSet {
-            UserDefaults.standard.set(deletionSettleDelayPerCharacter, forKey: AppSettingsKeys.deletionDelay)
+            AppPreferences.defaults.set(deletionSettleDelayPerCharacter, forKey: AppSettingsKeys.deletionDelay)
         }
     }
     @Published var triggerMatchingMode: TriggerMatchingMode {
         didSet {
-            UserDefaults.standard.set(triggerMatchingMode.rawValue, forKey: AppSettingsKeys.triggerMatchingMode)
+            AppPreferences.defaults.set(triggerMatchingMode.rawValue, forKey: AppSettingsKeys.triggerMatchingMode)
             NotificationCenter.default.post(name: .textFlashTriggerMatchingModeDidChange, object: self)
         }
     }
     @Published var playExpansionSound: Bool {
         didSet {
-            UserDefaults.standard.set(playExpansionSound, forKey: AppSettingsKeys.playExpansionSound)
+            AppPreferences.defaults.set(playExpansionSound, forKey: AppSettingsKeys.playExpansionSound)
         }
     }
 
     private init() {
-        let stored = UserDefaults.standard.string(forKey: AppSettingsKeys.language)
+        let stored = AppPreferences.defaults.string(forKey: AppSettingsKeys.language)
         language = stored.flatMap(AppLanguage.init(rawValue:)) ?? .system
-        let storedDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
+        let storedDelay = AppPreferences.defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double
         deletionSettleDelayPerCharacter = DeletionDelay.effectiveValue(storedDelay)
-        let storedTriggerMode = UserDefaults.standard.string(forKey: AppSettingsKeys.triggerMatchingMode)
+        let storedTriggerMode = AppPreferences.defaults.string(forKey: AppSettingsKeys.triggerMatchingMode)
         triggerMatchingMode = storedTriggerMode.flatMap(TriggerMatchingMode.init(rawValue:)) ?? .anywhere
-        playExpansionSound = UserDefaults.standard.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true
+        playExpansionSound = AppPreferences.defaults.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true
     }
 }
 
 enum L10n {
     /// 直接读 UserDefaults，避免 MainActor 依赖，非主线程也能安全调用
     private static var currentLanguageCode: String? {
-        let raw = UserDefaults.standard.string(forKey: AppSettingsKeys.language)
+        let raw = AppPreferences.defaults.string(forKey: AppSettingsKeys.language)
         return raw.flatMap(AppLanguage.init(rawValue:))?.localizationCode
     }
 

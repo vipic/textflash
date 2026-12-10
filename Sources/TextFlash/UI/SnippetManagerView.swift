@@ -204,6 +204,7 @@ struct SnippetManagerView: View {
 
             if editingSearch {
                 TextField(L10n.t("snippets.search.placeholder"), text: $manager.searchQuery)
+                    .accessibilityIdentifier("textflash.snippets.search.field")
                     .focused($searching).textFieldStyle(.plain)
                     .onAppear { searching = true }
                     .onChange(of: searching) { if !$0 { editingSearch = false } }
@@ -547,6 +548,7 @@ struct SnippetManagerView: View {
         }
         .buttonStyle(PreferencesButtonStyle(plain: true))
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("textflash.snippets.row.\(snippet.id.uuidString)")
     }
 
     @ViewBuilder

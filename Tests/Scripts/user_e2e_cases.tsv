@@ -1,0 +1,18 @@
+cli-help	CLI 帮助
+cli-empty	空片段导入保留默认空分组
+cli-import	片段导入后导出一致
+cli-invalid	无效导入保留已有片段
+cli-backup	覆盖前备份及恢复
+restore	数据库恢复及失败保护
+release-gate	发布失败门禁
+native	原生输入框真实展开
+secure	密码框阻止展开
+fixture-search	原生搜索框展开
+fixture-notes	多行备注展开
+fixture-web	本地 WebView 搜索框展开
+policy-window	标准窗口回退及安全限制（规则验证）
+policy-missing	双路焦点无值及错误拒绝（规则验证）
+policy-menu	菜单项代理与光标核验（规则验证）
+fixture-panel	跨进程浮窗展开与后台不误写
+settings	TextFlash 设置交互
+manage	TextFlash 片段管理界面

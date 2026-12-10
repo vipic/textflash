@@ -7,8 +7,7 @@ enum SnippetBackupArchiver {
 
     /// ~/Library/Application Support/TextFlash/Backups
     static var backupsDirectory: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("TextFlash/Backups", isDirectory: true)
+        DatabaseManager.storageDirectory?.appendingPathComponent("Backups", isDirectory: true)
     }
 
     @MainActor static func openDirectory() throws {

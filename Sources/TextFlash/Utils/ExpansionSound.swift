@@ -12,7 +12,7 @@ enum ExpansionSound {
 
     /// 是否开启提示音，未写入过该键时默认开启。
     static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true
+        AppPreferences.defaults.object(forKey: AppSettingsKeys.playExpansionSound) as? Bool ?? true
     }
 
     /// 按设置播放提示音。

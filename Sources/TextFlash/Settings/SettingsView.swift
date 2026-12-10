@@ -12,7 +12,7 @@ struct SettingsView: View {
     @State private var showsAdvancedCompatibility = false
 
     @State private var page = PreferencesPage.general
-    @AppStorage(PreferencesTheme.key) private var theme = PreferencesTheme.automatic
+    @AppStorage(PreferencesTheme.key, store: AppPreferences.defaults) private var theme = PreferencesTheme.automatic
 
     var body: some View {
         PreferencesNavigation(page: $page) {

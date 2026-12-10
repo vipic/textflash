@@ -81,20 +81,20 @@ public final class EventController {
 
     public var excludedBundleIDs: Set<String> {
         get {
-            Set(UserDefaults.standard.stringArray(forKey: AppSettingsKeys.excludedBundleIDs) ?? [])
+            Set(AppPreferences.defaults.stringArray(forKey: AppSettingsKeys.excludedBundleIDs) ?? [])
         }
         set {
-            UserDefaults.standard.set(Array(newValue).sorted(), forKey: AppSettingsKeys.excludedBundleIDs)
+            AppPreferences.defaults.set(Array(newValue).sorted(), forKey: AppSettingsKeys.excludedBundleIDs)
             NotificationCenter.default.post(name: .textFlashExclusionsDidChange, object: self)
         }
     }
 
     public var unicodeBundleIDs: Set<String> {
         get {
-            Set(UserDefaults.standard.stringArray(forKey: AppSettingsKeys.unicodeInputBundleIDs) ?? [])
+            Set(AppPreferences.defaults.stringArray(forKey: AppSettingsKeys.unicodeInputBundleIDs) ?? [])
         }
         set {
-            UserDefaults.standard.set(Array(newValue).sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
+            AppPreferences.defaults.set(Array(newValue).sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
         }
     }
 
@@ -417,7 +417,7 @@ public final class EventController {
     }
 
     private func shouldTrigger(match: SnippetMatch, in buffer: String) -> Bool {
-        let rawMode = UserDefaults.standard.string(forKey: AppSettingsKeys.triggerMatchingMode)
+        let rawMode = AppPreferences.defaults.string(forKey: AppSettingsKeys.triggerMatchingMode)
         guard TriggerMatchingMode(rawValue: rawMode ?? "") == .boundary else {
             return true
         }
@@ -464,7 +464,7 @@ public final class EventController {
         // 在原缩写仍可见时准备内容、读取配置并检查 WebView，缩短退格后的空白。
         let insertionText = text + (triggerChar.map(String.init) ?? "")
         let cursorBack = cursorOffset >= 0 ? text.count + (triggerChar == nil ? 0 : 1) - cursorOffset : 0
-        let configuredDelay = UserDefaults.standard.object(forKey: AppSettingsKeys.deletionDelay) as? Double
+        let configuredDelay = AppPreferences.defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double
         let wait = DeletionDelay.settleMilliseconds(backspaceCount: deletionCount, configuredDelay: configuredDelay)
         let axTarget: AXUIElement?
         if !target.windowOnly, let element = target.element, !unicodeBundleIDs.contains(target.bundleID),

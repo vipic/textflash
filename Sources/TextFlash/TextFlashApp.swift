@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func presentFirstLaunchWindowIfNeeded() {
         let event = NSAppleEventManager.shared().currentAppleEvent
         guard event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) == nil,
-              !UserDefaults.standard.bool(forKey: AppSettingsKeys.hasPresentedSnippetWindow) else { return }
+              !AppPreferences.defaults.bool(forKey: AppSettingsKeys.hasPresentedSnippetWindow) else { return }
         openSnippetWindow()
     }
 
@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = hostingView
         window.contentMinSize = minimumContentSize
         window.center()
-        window.setFrameAutosaveName("TextFlashSnippetWindow")
+        if !AppPreferences.isIsolated { window.setFrameAutosaveName("TextFlashSnippetWindow") }
         enforceMinimumContentSize(minimumContentSize, for: window)
 
         // 监听窗口关闭 → 清空引用，防止下次点击访问悬垂指针
@@ -242,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snippetWindow = window
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         presentWindow(window)
-        UserDefaults.standard.set(true, forKey: AppSettingsKeys.hasPresentedSnippetWindow)
+        AppPreferences.defaults.set(true, forKey: AppSettingsKeys.hasPresentedSnippetWindow)
     }
 
     private func enforceMinimumContentSize(_ minimumSize: NSSize, for window: NSWindow) {
@@ -281,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarSeparatorStyle = .none
         window.contentMinSize = NSSize(width: 720, height: 420)
         let hadSavedFrame = window.setFrameUsingName("TextFlashSettingsWindow.v4")
-        window.setFrameAutosaveName("TextFlashSettingsWindow.v4")
+        if !AppPreferences.isIsolated { window.setFrameAutosaveName("TextFlashSettingsWindow.v4") }
         if !hadSavedFrame {
             window.center()
         }
@@ -570,7 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false  // 关闭时不释放，手动管理生命周期
         window.contentView = hostingView
         window.center()
-        window.setFrameAutosaveName("TextFlashDebugWindow")
+        if !AppPreferences.isIsolated { window.setFrameAutosaveName("TextFlashDebugWindow") }
 
         // 监听窗口关闭 → 清空引用，防止下次点击访问悬垂指针
         NotificationCenter.default.addObserver(

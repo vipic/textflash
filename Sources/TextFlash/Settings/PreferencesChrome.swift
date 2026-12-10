@@ -19,7 +19,7 @@ enum PreferencesTheme: String, CaseIterable {
     static let key = "TextFlashPreferencesTheme"
     case automatic, light, dark
     static var saved: Self {
-        UserDefaults.standard.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .automatic
+        AppPreferences.defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .automatic
     }
 
     @MainActor func apply() {
@@ -85,6 +85,7 @@ struct PreferencesNavigation<Content: View>: View {
                 glyph("magnifyingglass")
                 if editingSearch {
                     TextField(L10n.t("settings.search"), text: $query).textFieldStyle(.plain).focused($searchFocus)
+                        .accessibilityIdentifier("textflash.settings.search.field")
                         .onAppear { searchFocus = true }.onChange(of: searchFocus) { if !$0 { editingSearch = false } }
                         .onExitCommand { query = ""; editingSearch = false }
                 } else {
@@ -92,6 +93,7 @@ struct PreferencesNavigation<Content: View>: View {
                         Text(query.isEmpty ? L10n.t("settings.search") : query)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(L10n.t("settings.search"))
+                        .accessibilityIdentifier("textflash.settings.search.open")
                 }
                 if !query.isEmpty {
                     Button { query = "" } label: { glyph("xmark.circle.fill") }
@@ -103,6 +105,7 @@ struct PreferencesNavigation<Content: View>: View {
             .contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded { editingSearch = true })
             if pages.isEmpty {
                 Text(L10n.t("settings.search.noResults"))
+                    .accessibilityIdentifier("textflash.settings.search.empty")
                     .font(.caption).foregroundStyle(SettingsPalette.secondaryText)
                     .padding(.horizontal, 5)
             }

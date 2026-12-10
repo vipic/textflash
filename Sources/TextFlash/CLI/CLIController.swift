@@ -1,4 +1,7 @@
 import Foundation
+#if DEBUG
+import CoreGraphics
+#endif
 
 // MARK: - 用户配置备份（JSON）
 
@@ -90,10 +93,58 @@ enum CLIController {
     /// 无参数时返回 false，走正常 GUI 启动。
     static func handleIfNeeded(arguments: [String]) -> Bool {
         guard !arguments.isEmpty else { return false }
+#if DEBUG
+        if ProcessInfo.processInfo.environment["TEXTFLASH_E2E_STORAGE"] != nil {
+            if arguments == ["--e2e-update-helper"] {
+                print(UpdateInstallScriptBuilder.script())
+                exit(0)
+            }
+            if arguments == ["--e2e-permissions"] {
+                finishE2EDriver(EventController.shared.checkPermission() && CGPreflightPostEventAccess() ? 0 : 2)
+            }
+            if arguments.count == 3, arguments[0] == "--e2e-desktop" {
+                if ["settings", "manage"].contains(arguments[1]), let pid = pid_t(arguments[2]) {
+                    finishE2EDriver(DesktopDriver.textFlashWindow(pid: pid, settings: arguments[1] == "settings"))
+                }
+            }
+            if (3...4).contains(arguments.count), arguments[0] == "--e2e-fixture", let pid = pid_t(arguments[2]) {
+                let witness = arguments.count == 4 ? pid_t(arguments[3]) : nil
+                if (arguments[1] == "panel") != (witness != nil) { finishE2EDriver(2) }
+                finishE2EDriver(DesktopDriver.driveFixture(pid: pid, kind: arguments[1], witnessPID: witness))
+            }
+            if arguments.count == 3, arguments[0] == "--e2e-scenario" {
+                let bundleIDs = [
+                    "wechat": "com.tencent.xinWeChat", "sublime": "com.sublimetext.4",
+                    "codex": "com.openai.codex", "raycast": "com.raycast.macos", "pastry": "com.nekutai.pastry",
+                    "onepassword-quick": "com.1password.1password", "onepassword-main": "com.1password.1password",
+                    "onepassword-notes": "com.1password.1password"
+                ]
+                guard let data = FileManager.default.contents(atPath: arguments[2]),
+                      let scenario = try? JSONDecoder().decode(DesktopScenario.self, from: data),
+                      scenario.bundleID == bundleIDs[arguments[1]] else { finishE2EDriver(2) }
+                finishE2EDriver(DesktopDriver.run(scenario))
+            }
+        }
+#endif
         let code = run(arguments: arguments)
         fflush(stdout)
         exit(code)
     }
+
+#if DEBUG
+    private static func finishE2EDriver(_ status: Int32) -> Never {
+        let environment = ProcessInfo.processInfo.environment
+        if let storage = environment["TEXTFLASH_E2E_STORAGE"], storage.hasPrefix("/"),
+           let result = environment["TEXTFLASH_E2E_DRIVER_RESULT"] {
+            let url = URL(fileURLWithPath: storage, isDirectory: true).appendingPathComponent("driver-result")
+            if result == url.path {
+                do { try String(status).write(to: url, atomically: true, encoding: .utf8) }
+                catch { exit(2) }
+            }
+        }
+        exit(status)
+    }
+#endif
 
     static func run(arguments: [String]) -> Int32 {
         switch parse(arguments: arguments) {
@@ -241,7 +292,7 @@ enum CLIController {
     // MARK: - 配置导出 / 导入
 
     static func exportConfigData() throws -> Data {
-        let defaults = UserDefaults.standard
+        let defaults = AppPreferences.defaults
         let config = TextFlashConfigBackup(
             language: defaults.string(forKey: AppSettingsKeys.language) ?? AppLanguage.system.rawValue,
             deletionSettleDelayPerCharacter: DeletionDelay.effectiveValue(defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double),
@@ -283,7 +334,7 @@ enum CLIController {
     static func importConfig(from path: String) throws {
         let config = try decodeConfigForImport(readImportFile(path: path))
         var warnings: [String] = []
-        let defaults = UserDefaults.standard
+        let defaults = AppPreferences.defaults
 
         if let language = config.language {
             if AppLanguage(rawValue: language) != nil {

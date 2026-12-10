@@ -81,6 +81,10 @@ mise run release-auto
 
 CI（GitHub Actions）与本地一致，执行 `mise run check`（脚本语法检查 + 设计 token 检查 + 恢复/发布门禁脚本测试 + `swift test` + release 构建）。源码按 `Core / Persistence / UI / Settings / Utils` 分层，模块边界、数据流与关键不变量见 [`docs/architecture/README.md`](docs/architecture/README.md)。
 
+### 用户端回归验收
+
+功能改动后，可运行 `mise run e2e` 在后台执行回归并生成 `.local/e2e-report.md`。桌面空闲时运行 `mise run e2e -- --desktop`，用仓库自带的测试应用验证真实键盘和窗口交互。报告区分通过、失败和阻塞，缺少权限或尚未自动化的场景会单独列出。有专用 macOS 测试机或虚拟机时，可用 `mise run e2e:isolated` 跑全部 18 项。运行方式见[用户端回归验收](docs/DEVELOPMENT.md#用户端回归验收)。
+
 ## 片段管理
 
 片段以 SQLite 格式存储在 Application Support 目录下。管理窗口支持 JSON 导入导出。导入兼容 TextFlash 备份 JSON、原始分组数组或单个分组对象。导入前会校验备份数据，覆盖现有数据前自动生成备份。

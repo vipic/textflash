@@ -25,17 +25,24 @@ final class DatabaseManager {
         return sqlite3_column_int(stmt, 0)
     }
 
+    static var storageDirectory: URL? {
+#if DEBUG
+        if let path = ProcessInfo.processInfo.environment["TEXTFLASH_E2E_STORAGE"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+#endif
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("TextFlash", isDirectory: true)
+    }
+
     private init() {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory, in: .userDomainMask
-        ).first else {
+        guard let dir = Self.storageDirectory else {
             dbPath = ""
             initializationError = L10n.t("db.directory")
             print("[DatabaseManager] \(initializationError ?? "初始化失败")")
             return
         }
 
-        let dir = appSupport.appendingPathComponent("TextFlash")
         do {
             try PrivateStorage.ensureDirectory(dir)
         } catch {
