@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var hasAccessibilityPermission = EventController.shared.checkPermission()
     @State private var launchAtLogin = LoginItemController.isEnabled
     @State private var settingsErrorMessage: String?
+    @State private var showsPasteApps = false
     @State private var showsExclusions = false
     @State private var exclusionsCount = EventController.shared.excludedBundleIDs.count
     @State private var showsAdvancedCompatibility = false
@@ -47,7 +48,10 @@ struct SettingsView: View {
         .tint(SettingsPalette.accent)
         .onChange(of: theme) { $0.apply() }
         .sheet(isPresented: $showsExclusions) {
-            ExclusionsSettingsView()
+            ApplicationListView(paste: false)
+        }
+        .sheet(isPresented: $showsPasteApps) {
+            ApplicationListView(paste: true)
         }
         .onAppear(perform: refreshAccessibilityPermission)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -183,6 +187,11 @@ struct SettingsView: View {
                         .disabled(settings.deletionSettleDelayPerCharacter == DeletionDelay.defaultValue)
                 }
             }
+            PreferencesDivider()
+            SettingsSection(icon: "doc.on.clipboard", title: L10n.t("paste.title"),
+                            subtitle: L10n.t("paste.warning")) {
+                Button(L10n.t("settings.exclusions.manage")) { showsPasteApps = true }
+            }
         } label: {
             Text(L10n.t("settings.compatibility.advanced"))
         }
@@ -251,9 +260,18 @@ private struct InfoPopoverButton: View {
     }
 }
 
-private struct ExclusionsSettingsView: View {
+private struct ApplicationListView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var bundleIDs = EventController.shared.excludedBundleIDs.sorted()
+    let paste: Bool
+    @State private var bundleIDs: [String] = []
+
+    private var applications: Set<String> {
+        get { paste ? EventController.shared.pasteBundleIDs : EventController.shared.excludedBundleIDs }
+        nonmutating set {
+            if paste { EventController.shared.pasteBundleIDs = newValue }
+            else { EventController.shared.excludedBundleIDs = newValue }
+        }
+    }
     @State private var errorMessage: String?
 
     var body: some View {
@@ -263,6 +281,7 @@ private struct ExclusionsSettingsView: View {
 
             VStack(spacing: 14) {
                 header
+                if paste { Text(L10n.t("paste.warning")).font(.callout) }
 
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -270,6 +289,7 @@ private struct ExclusionsSettingsView: View {
         }
         .frame(width: 520, height: 420)
         .scrollIndicators(.hidden)
+        .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: .textFlashExclusionsDidChange)) { _ in
             refresh()
         }
@@ -285,14 +305,14 @@ private struct ExclusionsSettingsView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "nosign.app")
+            Image(systemName: paste ? "doc.on.clipboard" : "nosign.app")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(SettingsPalette.accent)
                 .frame(width: 30, height: 30)
                 .background(SettingsPalette.accent.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            Text(L10n.t("exclusions.title"))
+            Text(L10n.t(paste ? "paste.title" : "exclusions.title"))
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(SettingsPalette.primaryText)
 
@@ -307,7 +327,7 @@ private struct ExclusionsSettingsView: View {
                     chooseApplication()
                 }
 
-                sheetIconButton("trash", help: L10n.t("exclusions.clear"), disabled: bundleIDs.isEmpty) {
+                sheetIconButton("trash", help: L10n.t(paste ? "paste.clear" : "exclusions.clear"), disabled: bundleIDs.isEmpty) {
                     clearAll()
                 }
 
@@ -327,7 +347,7 @@ private struct ExclusionsSettingsView: View {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 30, weight: .light))
                     .foregroundColor(SettingsPalette.mutedText.opacity(0.55))
-                Text(L10n.t("exclusions.empty"))
+                Text(L10n.t(paste ? "paste.empty" : "exclusions.empty"))
                     .font(.system(size: 13))
                     .foregroundColor(SettingsPalette.secondaryText)
             }
@@ -377,8 +397,8 @@ private struct ExclusionsSettingsView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(PreferencesButtonStyle(plain: true))
-            .accessibilityLabel("\(L10n.t("exclusions.remove")) \(appName(for: bundleID))")
-            .help(L10n.t("exclusions.remove"))
+            .accessibilityLabel("\(L10n.t(paste ? "paste.remove" : "exclusions.remove")) \(appName(for: bundleID))")
+            .help(L10n.t(paste ? "paste.remove" : "exclusions.remove"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -415,7 +435,7 @@ private struct ExclusionsSettingsView: View {
 
         guard panel.runModal() == .OK else { return }
         let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
-        if !ids.isEmpty { EventController.shared.excludedBundleIDs.formUnion(ids); refresh() }
+        if !ids.isEmpty { applications.formUnion(ids); refresh() }
         let skippedCount = panel.urls.count - ids.count
         if skippedCount > 0 { errorMessage = L10n.f("settings.apps.skipped", skippedCount) }
     }
@@ -425,22 +445,22 @@ private struct ExclusionsSettingsView: View {
             errorMessage = L10n.t("exclusions.addFailed.message")
             return
         }
-        EventController.shared.excludedBundleIDs.insert(app.bundleID)
+        applications.insert(app.bundleID)
         refresh()
     }
 
     private func remove(_ bundleID: String) {
-        EventController.shared.excludedBundleIDs.remove(bundleID)
+        applications.remove(bundleID)
         refresh()
     }
 
     private func clearAll() {
-        EventController.shared.excludedBundleIDs = []
+        applications = []
         refresh()
     }
 
     private func refresh() {
-        bundleIDs = EventController.shared.excludedBundleIDs.sorted()
+        bundleIDs = applications.sorted()
     }
 
     private func appName(for bundleID: String) -> String {

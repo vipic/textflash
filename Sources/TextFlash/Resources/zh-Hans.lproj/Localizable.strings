@@ -68,7 +68,12 @@
 "exclusions.addFailed.message" = "请先切回目标应用，或使用“选择应用”添加。";
 "settings.compatibility.advanced" = "高级选项";
 "settings.deletionDelay.title" = "退格等待时间";
-"settings.deletionDelay.subtitle" = "每删除一个缩写字符的等待时间，适用于所有应用。";
+"settings.deletionDelay.subtitle" = "仅模拟退格时有效，直接替换无需等待。";
+"paste.title" = "剪贴板粘贴";
+"paste.warning" = "仅为无法正常展开的应用启用。片段可能被剪贴板历史记录保存，请勿用于敏感内容。";
+"paste.clear" = "清空粘贴列表";
+"paste.empty" = "未启用剪贴板粘贴";
+"paste.remove" = "停止使用剪贴板粘贴";
 "settings.deletionDelay.value" = "%@ 毫秒/字符";
 "settings.deletionDelay.reset" = "恢复默认";
 "settings.apps.skipped" = "%ld 个应用无法读取标识符，未添加到列表。";
