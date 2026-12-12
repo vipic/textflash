@@ -68,7 +68,12 @@
 "exclusions.addFailed.message" = "Switch back to the target app first, or use Choose App.";
 "settings.compatibility.advanced" = "Advanced Options";
 "settings.deletionDelay.title" = "Backspace Delay";
-"settings.deletionDelay.subtitle" = "Wait time per abbreviation character deleted. Applies to all apps.";
+"settings.deletionDelay.subtitle" = "Only applies to simulated backspaces. Direct replacement skips this delay.";
+"paste.title" = "Paste via Clipboard";
+"paste.warning" = "Enable only for apps where expansion fails. Clipboard managers may save snippets. Avoid sensitive text.";
+"paste.clear" = "Clear paste list";
+"paste.empty" = "No apps use clipboard paste";
+"paste.remove" = "Stop pasting via clipboard";
 "settings.deletionDelay.value" = "%@ ms/character";
 "settings.deletionDelay.reset" = "Reset";
 "settings.apps.skipped" = "Skipped %ld apps because their bundle identifiers could not be read.";

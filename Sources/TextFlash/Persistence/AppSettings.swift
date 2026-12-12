@@ -90,6 +90,7 @@ enum AppSettingsKeys {
     static let triggerMatchingMode = "TextFlashTriggerMatchingMode"
     static let playExpansionSound = "TextFlashPlayExpansionSound"
     static let excludedBundleIDs = "TextFlashExcludedBundleIDs"
+    static let pasteBundleIDs = "TextFlashPasteBundleIDs"
     static let unicodeInputBundleIDs = "TextFlashUnicodeBundleIDs"
 }
 
