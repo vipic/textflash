@@ -285,7 +285,7 @@ fi
 rm -f "$STAGING/tmp.dmg"
 echo "✅ DMG 已生成: $DMG_PATH"
 command_log_run hdiutil_verify hdiutil verify "$DMG_PATH"
-shasum -a 256 "$DMG_PATH" > "$CHECKSUM_PATH"
+(cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME") > "$CHECKSUM_PATH"
 command_log_artifact dmg "$DMG_PATH"
 command_log_artifact checksum "$CHECKSUM_PATH"
 command_log_run release_smoke "$PROJECT_DIR/scripts/release_smoke.sh" "$DMG_PATH" "$VERSION"
