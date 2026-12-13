@@ -135,6 +135,7 @@ Bundle id 列表在写入前排序；应用排除列表变更时，界面根据�
 - `release.sh` 注入 `Version.generated.swift`（`current`/`build`）；开发构建保留 `0.0.0-dev`/`0`。
 - `AppVersion.displayCurrent` 优先取 Info.plist 的 `CFBundleShortVersionString`，占位版本回退 `0.1.0`；`displayBuild` 在生成值为 `0` 时回退 bundle 版本。
 - 更新检查：GitHub `releases/latest`，正式版启动时后台检查，距上次成功检查不足 24 小时则跳过。发现新版本只刷新菜单栏标记，不激活应用；手动检查打开窗口且不受间隔限制，开发版跳过。仅接受 HTTPS、下载上限 300 MB、校验 HTTP 状态与字节数；只取第一个 `.dmg` 资产。
+- 更新弹窗的说明正文固定为 140 pt，超出时在标题下方滚动。下载和安装准备期间复用同一滚动区。说明与按钮之间预留 32 pt，下载进度条居中叠放，百分比与操作按钮同行。
 - 安装：下载和安装脚本使用本次更新专属的私有临时目录，由 `nohup` 拉起；当前进程退出后才挂载 DMG，超时停止 → 校验 bundle id、版本、`codesign --verify --deep --strict`、拒绝 ad-hoc、要求双方 designated requirement 可读且一致，并用当前 App 的 requirement 验证候选包 → 再次检查旧进程 → 备份旧 App → 复制 → 复核版本 → 失败恢复 → 重新打开。
 - 诊断：安装日志 `~/Library/Application Support/TextFlash/update.log`，错误写入 `update_error.txt`，下次启动读取并截断到 2 KB 后展示，然后删除错误报告。仅在安装失败窗口且日志可读取时提供 Finder 定位入口。
 

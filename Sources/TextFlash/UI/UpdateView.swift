@@ -1,5 +1,10 @@
 import SwiftUI
 
+private enum Local {
+    static let notesHeight: CGFloat = 140
+    static let progressSpace: CGFloat = 32
+}
+
 enum UpdateState {
     case upToDate(version: String, build: String, lastCheckDate: Date?, lastReleaseNotes: String?)
     case updateAvailable(result: UpdateChecker.UpdateResult)
@@ -45,10 +50,15 @@ struct UpdateView: View {
                         .padding(.bottom, 18)
                 }
 
-                if showsReleaseNotes, let releaseNotes, !releaseNotes.isEmpty {
-                    ScrollView { changelogSection(releaseNotes) }
-                        .frame(height: 90)
-                        .padding(.bottom, 12)
+                if showsReleaseNotes {
+                    if let notes = releaseNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                        changelogSection(notes)
+                    }
+                    if case .upToDate = state {
+                        Color.clear.frame(height: 12)
+                    } else {
+                        progressSlot
+                    }
                 }
 
                 buttonRow
@@ -63,7 +73,8 @@ struct UpdateView: View {
 
     private var showsReleaseNotes: Bool {
         switch state {
-        case .updateAvailable, .upToDate: return true
+        case .updateAvailable, .downloading, .installing: return true
+        case .upToDate: return releaseNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         default: return false
         }
     }
@@ -169,37 +180,41 @@ struct UpdateView: View {
     private func changelogSection(_ notes: String) -> some View {
         let items = parseChangelog(notes)
 
-        return Group {
-            if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.t("update.whatsNew"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(SoftTheme.mutedText)
-                        .textCase(.uppercase)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("update.whatsNew"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(SoftTheme.mutedText)
+                .textCase(.uppercase)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(items, id: \.self) { item in
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if items.isEmpty {
+                        Text(verbatim: notes)
+                    } else {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .top, spacing: 10) {
                                 Circle()
                                     .fill(SoftTheme.accent)
                                     .frame(width: 6, height: 6)
                                     .padding(.top, 5)
-                                Text(item)
-                                    .font(.system(size: 13))
-                                    .foregroundColor(SoftTheme.secondaryText)
-                                    .lineSpacing(2)
+                                Text(verbatim: item)
                             }
                         }
                     }
                 }
+                .font(.system(size: 13))
+                .foregroundColor(SoftTheme.secondaryText)
+                .lineSpacing(2)
+                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 12)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(SoftTheme.border)
-                        .frame(height: 1)
-                }
             }
+            .frame(height: Local.notesHeight)
+        }
+        .padding(.top, 12)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(SoftTheme.border)
+                .frame(height: 1)
         }
     }
 
@@ -211,25 +226,25 @@ struct UpdateView: View {
                 Spacer()
                 Button(L10n.t("update.ok")) { onCancel?() }
             }
-        case .updateAvailable:
+        case .updateAvailable, .downloading, .installing:
             HStack(spacing: 10) {
+                if let progress = downloadProgress {
+                    Text("\(L10n.t("update.downloading")) \(Int(progress * 100))%")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundColor(SoftTheme.secondaryText)
+                }
                 Spacer()
                 Button(L10n.t("update.cancel")) { onCancel?() }
                 Button(L10n.t("update.updateButton")) { onUpdate?() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(downloadProgress != nil)
             }
-        case .downloading:
-            VStack(spacing: 12) {
-                progressBar
-                Text(L10n.t("update.downloading"))
-                    .font(.system(size: 12))
-                    .foregroundColor(SoftTheme.secondaryText)
-                HStack {
-                    Spacer()
-                    Button(L10n.t("update.cancel")) { onCancel?() }
-                }
-            }
-        case .installing, .checking:
+            .disabled(isInstalling)
+            .opacity(isInstalling ? 0 : 1)
+            .accessibilityHidden(isInstalling)
+
+        case .checking:
             EmptyView()
         case .error, .installationFailed:
             HStack {
@@ -244,29 +259,28 @@ struct UpdateView: View {
         }
     }
 
-    private var progressBar: some View {
-        VStack(spacing: 6) {
-            if case .downloading(let progress) = state {
-                let clampedProgress = min(max(progress, 0), 1)
-                let visibleProgress = max(clampedProgress, 0.02)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(SoftTheme.accentSoft)
-                            .frame(height: 6)
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(SoftTheme.accent)
-                            .frame(width: geo.size.width * CGFloat(visibleProgress), height: 6)
-                    }
-                }
-                .frame(height: 6)
+    private var downloadProgress: Double? {
+        guard case .downloading(let progress) = state else { return nil }
+        return min(max(progress, 0), 1)
+    }
 
-                Text("\(Int(clampedProgress * 100))%")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(SoftTheme.secondaryText)
-                    .monospacedDigit()
+    private var isInstalling: Bool {
+        if case .installing = state { return true }
+        return false
+    }
+
+    // 间距始终参与布局，进度条只在这段间距的中央绘制。
+    private var progressSlot: some View {
+        Color.clear
+            .frame(height: Local.progressSpace)
+            .overlay {
+                if let progress = downloadProgress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .tint(SoftTheme.accent)
+                        .accessibilityLabel(L10n.t("update.downloading"))
+                }
             }
-        }
     }
 
     private func parseChangelog(_ body: String) -> [String] {
