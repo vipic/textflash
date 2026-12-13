@@ -18,39 +18,38 @@
 ## 文本展开数据流
 
 ```text
-CGEvent tap（cgAnnotatedSessionEventTap，只订阅 keyDown）
+CGEvent tap（cgAnnotatedSessionEventTap，订阅 keyDown 和鼠标按下，后者只清空输入状态）
   → 过滤自身注入事件（eventSourceUserData == "SNIP"）
-  → 仅以 eventTargetUnixProcessID 为候选目标并复核焦点，缺失或冲突时清空缓冲并放行原按键，注入期间接收进程变化则取消余下步骤
+  → 以 eventTargetUnixProcessID 为候选目标，首字符在回调外采样控件，匹配时实时复核焦点
   → 过滤 TextFlash 自身窗口、排除列表、Cmd/Ctrl 修饰键
   → EventController 维护输入缓冲，中文标点归一为英文触发符
   → SnippetMatcher（Trie）匹配最长后缀；裁剪缓冲时保留潜在缩写前的一个字符，供“仅词边界”检查
   → 检查 Secure Event Input 和 AX 文本框角色，记录原前台进程及焦点元素
   → 主队列展开变量，得到文本与 {cursor} 偏移
   → discardMarkedText()（清输入法组合）+ 5ms 等待
-  → 按缩写长度向原进程发送退格，等待字符数 × 每字符延迟（默认每字符 5ms，设为 0 不额外等待，最多 10 秒）
-  → 写入展开文本：优先 Accessibility，必要时（或预判不兼容）改用 Unicode 键盘事件
+  → 核对可读取的缩写前缀，选择直接替换或模拟退格
+  → 直接替换使用 AX 选区，模拟退格后使用 Unicode 或用户指定的粘贴
   → 按设置播放内置提示音（打包音效，默认开启）
-  → 20ms 后按 {cursor} 偏移发送左箭头，解除 isInjecting
+  → 直接替换优先用 UTF-16 选区定位 {cursor}，键盘路径延迟 20ms 发送左箭头
 ```
 
-不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；已识别的安全输入框不展开，焦点缺失仅允许下述兼容例外。清除输入法组合、退格、AX/Unicode 写入、延迟回退和光标移动前重新确认安全状态、前台 PID 和 AX 焦点身份；不符则取消，不向新焦点重放。
+不变量：tap 回调只做内存与轻量 AX 查询，不做磁盘/网络/大字符串处理；注入事件使用 `.privateState` 事件源并携带标记，不得被自身再次处理；已识别的安全输入框不展开，焦点缺失仅允许下述兼容例外。清除输入法组合、退格、AX/Unicode 写入、延迟复核和光标移动前重新确认安全状态、前台 PID 和 AX 焦点身份；不符则取消，不向新焦点重放。
 
 ## 注入策略
 
 所有应用采用同一套规则。跨进程浮窗的全局焦点无值时，在事件回调外检查接收进程的 `AXManualAccessibility`。仅在属性明确关闭且可写时请求开启，不改系统权限，不重放输入，不将请求成功视为写入授权。浮窗和前台应用分属不同进程时，仅在能确认普通文本框或可编辑搜索控件拥有焦点时展开，无法确认时不向背后的应用发送文本。若浮窗报告的是结果项，会在同一窗口复核实际输入框。若两次查询都没有返回焦点元素，TextFlash 还会在接收进程的焦点窗口或唯一窗口内查找明确聚焦的文本框。同一进程内，系统和前台进程的焦点查询都返回无值（-25212），或应用只返回标准窗口时，TextFlash 会向原进程定向发送 Unicode。能识别窗口时，切换窗口会取消展开。系统安全输入开启、识别到密码框或前台进程变化时仍会停止。焦点缺失或只能识别窗口时，无法区分窗口内的控件，若应用自绘密码框未启用系统安全输入，建议将该应用加入排除列表。兼容路径与普通路径之间切换时取消本次注入。
 
-`EventController.inject(...)` 在退格落地后决定写入方式：
+`FocusResolver` 解析控件，`InjectionGuard` 复核身份和安全状态，`InsertionStrategy` 选择方式，`TextInjector` 执行。鼠标点击、导航键、应用切换会清除缓冲。注入期间收到用户按键会放行并停止余下步骤。已拦截的末键不向新焦点重放。
 
 | 条件 | 行为 |
 | --- | --- |
-| 当前应用在 `unicodeInputBundleIDs` 中 | 直接 `postUnicodeString` |
-| 焦点元素位于 `AXWebArea` 内（最多向上查 10 层，遇到 `AXApplication` 停止） | 直接 `postUnicodeString` |
-| 其余情况 | `AXUIElementSetAttributeValue(kAXSelectedTextAttribute)` |
-| AX 明确返回失败 | 同次回退 `postUnicodeString` |
-| AX 返回成功，但插入前后快照（`AXNumberOfCharacters` / `AXSelectedTextRange`）没有任何变化 | 60ms 后复查，仍无变化才按“静默忽略”处理：回退 `postUnicodeString`，并把当前应用写入 `unicodeInputBundleIDs` |
-| 快照不可读（应用不暴露上述属性） | 写入前直接使用 Unicode，不尝试 AX 写入，不记录为应用级失败 |
+| 仅有窗口或焦点双路无值 | 仅使用进程定向 Unicode |
+| 非网页控件有选区、光标越界或可读取前缀与缩写不符 | 停止，避免误删 |
+| 已确认文本控件，用户指定粘贴 | `PasteboardBackup` 完整复制所有项目和类型，最多 8 MiB。投递带标记的 ⌘V，300ms 后按 changeCount 恢复。无法备份或粘贴前有新复制时使用 Unicode |
+| 旧 Unicode 列表、临时降级、网页或缺少选区读写能力 | 模拟退格后等待字符数 × 每字符延迟（默认 5ms，最多 10 秒），原生选区可观测时核对退格结果 |
+| 其余可验证控件 | 只通过 AXStringForRange 读取缩写范围，核对后设置 AXSelectedTextRange 再写入 AXSelectedText |
 
-自动学习只将应用的 bundle id 写入 `UserDefaults`，保留已有配置，不在设置中展示兼容列表。
+AX 写入后校验预期 UTF-16 光标及原本可读的字符数，必要时延迟 60ms 复核。明确不支持写入且选区仍在时可用 Unicode 覆盖；无法确认时不补写，原选区仍在则尝试恢复光标。`CompatibilityStore` 按 bundle ID、构建版本、角色、子角色及网页环境在内存中避开 AX 30 分钟，最多 128 项，不改写旧列表。
 
 Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，经 `postToPid` 发送到原进程；退格和光标移动也定向投递。这样可避免键盘事件被全局投递到另一应用；系统不提供同一进程内把键盘事件与 AX 焦点原子绑定的接口。
 
@@ -93,7 +92,8 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
 | `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
-| `TextFlashUnicodeBundleIDs` | 强制 Unicode 输入的应用 bundle id 列表（含自动学习结果） |
+| `TextFlashUnicodeBundleIDs` | 保留旧 Unicode 列表（含历史学习结果） |
+| `TextFlashPasteBundleIDs` | 用户指定粘贴的应用，默认空，不通过 CLI 配置导入导出 |
 | `TextFlashLastUpdateCheck` | 上次检查更新时间（24 小时间隔） |
 | `TextFlashAvailableUpdateTag` | 最近发现的新版本；当前正式版更旧时显示菜单栏标记 |
 | `TextFlashLastReleaseNotes` | 最近一次 Release 说明缓存 |

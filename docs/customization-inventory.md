@@ -6,8 +6,8 @@
 
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
-| `Core/EventController.swift` | 列表 `TextFlashUnicodeBundleIDs` 中的应用直接走 Unicode 注入 | 可通过 CLI 配置字段 `unicodeInputBundleIDs` 指定应用 |
-| `Core/EventController.swift` | AX 写入返回成功但 `AXNumberOfCharacters` / `AXSelectedTextRange` 快照未变化时，60ms 复查仍无变化则回退 Unicode 并把该 bundle id 自动写入列表 | 两个属性均不可读时直接使用 Unicode；异步更新超过复查窗口的应用可能被误判（有重复写入风险，靠二次复查缓解）；自动学习只在能取到 bundle id 时生效；已有记录继续生效，设置面板不提供手动入口 |
+| `Core/EventController.swift` | 列表 `TextFlashUnicodeBundleIDs` 中的应用默认走 Unicode，显式启用粘贴优先 | 可通过 CLI 配置字段 `unicodeInputBundleIDs` 指定应用 |
+| `Core/CompatibilityStore.swift` | 按应用构建版本、角色、子角色及网页环境暂时避开 AX | 仅内存保留 30 分钟，最多 128 项；同类控件共享结果 |
 | `Core/EventController.swift` | `lastNonTextFlashApplication` 记录最近一个非 TextFlash 前台应用；TextFlash 自身窗口内完全放行事件 | 这是菜单栏应用的通用处理，但它确实是按 bundle id 前缀 `com.nekutai.textflash` 写死的特例 |
 | `UI/MenuBarManager.swift`、`Utils/UpdateChecker.swift` | 开发版判定：版本号包含 `-dev` 或 bundle id 以 `.dev` 结尾 | 改名或改版本格式时需要同步 |
 | `UI/MenuBarManager.swift` | 状态栏图标资源名 `MenuBarIcon` / `MenuBarIconDev`，缺失时退化为绘制字母 “T” | 新增图标需同时更新这两个名字或保持回退可用 |
@@ -22,14 +22,15 @@
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
 | `Core/EventController.swift` | 把中文标点 `，。？、` 归一为 `, . ? \` 参与触发字符匹配 | 属于输入法场景定制，规则固定不可配置 |
-| `Core/EventController.swift` | 退格后等待 `min(10 秒, 退格数 × 每字符延迟)`，默认每字符 5ms，允许设为 0 | 延迟对所有应用生效；可通过 CLI 配置字段 `deletionSettleDelayPerCharacter` 调整 |
+| `Core/TextInjector.swift` | 退格后等待 `min(10 秒, 退格数 × 每字符延迟)`，默认每字符 5ms，允许设为 0 | 仅模拟退格生效；可通过 CLI 配置字段 `deletionSettleDelayPerCharacter` 调整 |
 | `Core/EventController.swift` | 按 [Electron 辅助功能接口](https://www.electronjs.org/docs/latest/tutorial/accessibility) 请求浮窗接收进程提供控件树 | 只检查支持 `AXManualAccessibility` 的进程，连续输入时同一接收进程五秒内只检查一次。应用可能异步提供控件，仍需复核焦点和安全状态 |
-| `Core/EventController.swift` | 非激活浮窗按系统焦点与实际进程复核，仅向确认的普通文本框或聚焦且选区可写的搜索控件展开。主窗口和浮窗中的菜单项只允许在同一窗口复核一次，跳过菜单分支，网页优先查询最多 4 个文本控件。菜单项代理焦点时只允许同窗唯一的可编辑候选，退格前复核非空前缀长度和末尾光标，退格后复核同一控件身份 | 双路无值时只在接收进程的焦点窗口或唯一窗口内查找聚焦文本框（最多 20 个节点，15 毫秒预算，子项范围错误时按实际数量重试），窗口本身不授权写入 |
-| `Core/EventController.swift` | 优先 AX 写入选中文本，失败回退 Unicode；WebView（向上 10 层内出现 `AXWebArea`）直接走 Unicode | 双路焦点无值、仅有标准窗口或写入前快照不可观测时直接使用 Unicode，不按应用名称或标识特判；层级上限写死 10 |
-| `Core/EventController.swift` | 通过 `AXIsSecureTextField` 与 `subrole == AXSecureTextField` 双重检测后禁止展开 | 检测逻辑散落在事件控制器；无法识别的自绘密码框可能漏判 |
-| `Core/EventController.swift` | 清除输入法组合（`discardMarkedText`）后固定等待 5ms 再发送退格；写入后固定等待 20ms 再移动光标 | 固定延时，极端慢速输入法可能仍错位 |
+| `Core/FocusResolver.swift` | 非激活浮窗按系统焦点与实际进程复核，仅向确认的普通文本框或聚焦且选区可写的搜索控件展开。主窗口和浮窗中的菜单项只允许在同一窗口复核一次，跳过菜单分支，网页优先查询最多 4 个文本控件。菜单项代理焦点时只允许同窗唯一的可编辑候选，退格前复核非空前缀长度和末尾光标，退格后复核同一控件身份 | 双路无值时只在接收进程的焦点窗口或唯一窗口内查找聚焦文本框（最多 20 个节点，15 毫秒预算，子项范围错误时按实际数量重试），窗口本身不授权写入 |
+| `Core/TextInjector.swift` | 非网页控件核对缩写后优先直接替换，WebView（最多向上 10 层）默认 Unicode | 60ms 后仍不能确认时不补写；控件信息不足时无法核对前缀 |
+| `Core/PasteboardBackup.swift` | 已指定应用的可确认文本控件允许 ⌘V，备份上限 8 MiB，300ms 后核对剪贴板代次再恢复 | 默认关闭。慢速应用可能错过粘贴，历史工具可能保存正文 |
+| `Core/InjectionGuard.swift` | 通过 `AXIsSecureTextField` 与 `subrole == AXSecureTextField` 双重检测后禁止展开 | 无法识别的自绘密码框可能漏判 |
+| `Core/TextInjector.swift` | 清除输入法组合（`discardMarkedText`）后固定等待 5ms 再尝试替换；键盘写入后固定等待 20ms 再移动光标 | 固定延时，极端慢速输入法可能仍错位 |
 | `Core/EventController.swift` | 无触发字符的即时匹配只删除 `缩写长度 - 1`，由拦截的按键补全语义 | 与触发字符路径的删除数量不同，改动时需同时验证两条路径 |
-| `Core/EventController.swift` | `isInjecting` 期间事件全部放行，避免注入被自身吞掉 | 注入窗口内用户输入会被目标应用直接接收 |
+| `Core/EventController.swift` | `isInjecting` 期间用户按键放行并取消剩余步骤，避免注入被自身吞掉 | 已删除的前缀不会自动恢复 |
 | `Core/EventController.swift` | Cmd/Ctrl 组合键直接清空缓冲，不参与匹配 | 不做应用级快捷键例外 |
 | `Persistence/SnippetManager.swift` | 首次打开空库自动创建本地化默认分组 | 已创建的分组视为用户数据，切换语言不改名 |
 | `Persistence/SnippetBackupArchiver.swift` | 备份文件名前缀 `textflash-snippets-`，最多保留 20 份 | 数量上限与命名写死 |

@@ -256,7 +256,7 @@ func panelSearchControlRequiresFocusAndWritableSelection(_ role: String) {
     // 同一种信号保持不变时不认为写入生效
     #expect(!countOnly.confirmsChange(from: EventController.AXInsertionSnapshot(characterCount: 4, selectedRange: nil)))
 
-    // 读数从可用变为不可用：无法证明未写入，按生效处理
-    #expect(empty.confirmsChange(from: countOnly))
-    #expect(countOnly.confirmsChange(from: rangeOnly))
+    // 信号消失或无法比较时，不能判定已写入。
+    #expect(!empty.confirmsChange(from: countOnly))
+    #expect(!countOnly.confirmsChange(from: rangeOnly))
 }
