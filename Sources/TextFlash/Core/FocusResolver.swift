@@ -104,10 +104,11 @@ extension EventController {
 
     // 让网页辅助功能树直接返回文本控件，避免大量搜索结果占满队列。
     private func webTextFields(_ root: AXUIElement) -> [AXUIElement] {
+        // 旧 SDK 未公开这些 AppKit 常量，直接使用相同的 AX 字符串值。
         let predicate: [String: Any] = [
-            NSAccessibilitySearchIdentifiersKey: ["AXTextFieldSearchKey"],
-            NSAccessibilitySearchResultsLimitKey: 4,
-            NSAccessibilitySearchDirectionKey: NSAccessibilitySearchDirectionNext
+            "AXSearchKey": ["AXTextFieldSearchKey"],
+            "AXResultsLimit": 4,
+            "AXDirection": "AXDirectionNext"
         ]
         var value: CFTypeRef?
         let result = AXUIElementCopyParameterizedAttributeValue(
