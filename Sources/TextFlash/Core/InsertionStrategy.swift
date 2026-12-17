@@ -37,6 +37,19 @@ enum PrefixCheck: Equatable {
     }
 }
 
+// Rex 终端不向 AX 暴露鼠须管的预编辑串。只有分隔标点已经落地、后续均为
+// 拼音字母时才尝试提交编码；返回值是提交后必须重新读到的完整前缀范围。
+enum RexComposition {
+    static func expectedRange(bundleID: String, inputSource: String?, prefix: String,
+                              punctuation: PrefixCheck) -> NSRange? {
+        guard bundleID == "com.superlogical.rex", inputSource == "im.rime.inputmethod.Squirrel.Hans",
+              let first = prefix.first, ",.?\\".contains(first), prefix.count > 1,
+              prefix.dropFirst().utf8.allSatisfy({ (97...122).contains($0) }),
+              case .verified(let range) = punctuation, range.length == 1 else { return nil }
+        return NSRange(location: range.location, length: prefix.utf16.count)
+    }
+}
+
 extension EventController.AXInsertionSnapshot {
     func matches(_ range: NSRange) -> Bool {
         selectedRange?.location == range.location && selectedRange?.length == range.length

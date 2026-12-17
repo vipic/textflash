@@ -40,11 +40,15 @@ extension EventController {
         }
     }
 
-    private func replace(_ job: Replacement, recheckingPrefix: Bool = false) {
+    private enum PrefixStage: Equatable {
+        case initial, recheck, committed(NSRange)
+    }
+
+    private func replace(_ job: Replacement, stage: PrefixStage = .initial) {
         let target = job.target
         guard canContinueInjection(to: target, beforeDeletion: true) else { return endInjection() }
         guard let field = target.element, !target.windowOnly else {
-            if recheckingPrefix { return endInjection() }
+            if stage != .initial { return endInjection() }
             return typeReplacement(job)
         }
         let web = target.menuPrefixLength != nil || isElementInWebView(field)
@@ -58,16 +62,27 @@ extension EventController {
         let check: PrefixCheck = web ? .unavailable : prefixCheck(field, before, job.prefix)
         // 输入法组字时 AX 光标可能晚于按键更新。仅在尚未修改控件时异步复核一次，
         // 不允许从已知不匹配退化为不可读时的盲退格。
-        if recheckingPrefix {
-            guard case .verified = check else {
+        switch stage {
+        case .committed(let expected):
+            guard check == .verified(expected) else {
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }
-        } else if check == .mismatch, before.selectedRange?.length == 0, !job.prefix.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35)) { [weak self] in
-                self?.replace(job, recheckingPrefix: true)
+        case .recheck:
+            guard case .verified = check else {
+                if check == .mismatch, target.bundleID == "com.superlogical.rex",
+                   key.role == kAXTextAreaRole as String, !target.route.isPanel,
+                   commitRexComposition(job, field: field, before: before) { return }
+                recordDelivery(.prefixMismatch)
+                return endInjection()
             }
-            return
+        case .initial:
+            if check == .mismatch, before.selectedRange?.length == 0, !job.prefix.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35)) { [weak self] in
+                    self?.replace(job, stage: .recheck)
+                }
+                return
+            }
         }
         var writable = DarwinBoolean(false)
         let canWrite = !web && hasWritableSelection(field)
@@ -87,8 +102,50 @@ extension EventController {
         case .unicode, .paste:
             let backup = strategy == .paste && !job.text.isEmpty ? PasteboardBackup(.general) : nil
             if strategy == .paste && backup == nil { recordDelivery(.pasteUnavailable) }
-            typeReplacement(job, backup: backup, verify: web ? nil : before)
+            typeReplacement(job, backup: backup, verify: web ? nil : before, stage: stage)
         }
+    }
+
+    private func currentInputSourceID() -> String? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
+    }
+
+    // 左 Shift 是鼠须管的提交编码键。只向原终端发送修饰键，不发送回车，
+    // 也不假定提交成功：必须在原位置读回完整缩写前缀后才能进入普通替换流程。
+    private func commitRexComposition(_ job: Replacement, field: AXUIElement, before: AXInsertionSnapshot) -> Bool {
+        let sourceID = currentInputSourceID()
+        guard let expected = RexComposition.expectedRange(
+            bundleID: job.target.bundleID, inputSource: sourceID, prefix: job.prefix,
+            punctuation: prefixCheck(field, before, String(job.prefix.prefix(1)))),
+            postRexShift(to: job.target) else { return false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(60)) { [weak self] in
+            guard let self else { return }
+            // commit_code 同时切换中英文。配对切回，再次检查完整前缀后才能删除。
+            guard self.currentInputSourceID() == sourceID, self.postRexShift(to: job.target) else {
+                return self.endInjection()
+            }
+            self.replace(job, stage: .committed(expected))
+        }
+        return true
+    }
+
+    private func postRexShift(to target: InjectionTarget) -> Bool {
+        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
+        guard CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty,
+            let source = CGEventSource(stateID: .privateState),
+            let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: true),
+            let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: false),
+            canContinueInjection(to: target, beforeDeletion: true) else { return false }
+        down.flags = .maskShift
+        up.flags = []
+        for event in [down, up] {
+            event.type = .flagsChanged
+            event.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
+            event.postToPid(target.pid)
+        }
+        return true
     }
 
     // 只请求光标前缩写所占的 UTF-16 区间，不读取整个 AXValue。
@@ -172,15 +229,23 @@ extension EventController {
     }
 
     private func typeReplacement(_ job: Replacement, backup: PasteboardBackup? = nil,
-                                 verify before: AXInsertionSnapshot? = nil) {
+                                 verify before: AXInsertionSnapshot? = nil, stage: PrefixStage = .initial) {
         let target = job.target
         guard canContinueInjection(to: target, beforeDeletion: true) else { return endInjection() }
         var deletion: NSRange?
         if let field = target.element, let before, let caret = before.selectedRange {
             let current = axInsertionSnapshot(of: field)
             guard current.matches(NSRange(location: caret.location, length: 0)),
-                  current.characterCount == before.characterCount,
-                  prefixCheck(field, current, job.prefix) != .mismatch else {
+                  current.characterCount == before.characterCount else {
+                recordDelivery(.prefixMismatch)
+                return endInjection()
+            }
+            let check = prefixCheck(field, current, job.prefix)
+            if case .committed(let expected) = stage, check != .verified(expected) {
+                recordDelivery(.prefixMismatch)
+                return endInjection()
+            }
+            guard check != .mismatch else {
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }

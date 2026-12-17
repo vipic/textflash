@@ -38,6 +38,24 @@ private typealias Snapshot = EventController.AXInsertionSnapshot
     }
 }
 
+@Test func rexCompositionRequiresVerifiedPunctuationAndSquirrel() {
+    func expected(_ prefix: String, app: String = "com.superlogical.rex",
+                  source: String? = "im.rime.inputmethod.Squirrel.Hans",
+                  check: PrefixCheck = .verified(NSRange(location: 8, length: 1))) -> NSRange? {
+        RexComposition.expectedRange(bundleID: app, inputSource: source, prefix: prefix, punctuation: check)
+    }
+    #expect(expected(",e") == NSRange(location: 8, length: 2))
+    #expect(expected(",abc") == NSRange(location: 8, length: 4))
+    #expect(expected(",e", app: "com.sublimetext.4") == nil)
+    #expect(expected(",e", source: "com.apple.keylayout.ABC") == nil)
+    #expect(expected(",e", source: nil) == nil)
+    #expect(expected(",e", check: .mismatch) == nil)
+    #expect(expected(",e", check: .unavailable) == nil)
+    for prefix in ["", ",", "e", "ab", ",1", ",E", ",中", ",e "] {
+        #expect(expected(prefix) == nil)
+    }
+}
+
 @Test func invalidSelectionNeverReadsPrefix() {
     for range in [CFRange(location: 1, length: 0), CFRange(location: 3, length: 1), CFRange(location: 5, length: 0)] {
         let before = Snapshot(characterCount: 4, selectedRange: range)

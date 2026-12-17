@@ -28,6 +28,7 @@
 | `Core/TextInjector.swift` | 非网页控件核对缩写后优先直接替换，WebView（最多向上 10 层）默认 Unicode | 60ms 后仍不能确认时不补写；控件信息不足时无法核对前缀 |
 | `Core/PasteboardBackup.swift` | 已指定应用的可确认文本控件允许 ⌘V，备份上限 8 MiB，300ms 后核对剪贴板代次再恢复 | 默认关闭。慢速应用可能错过粘贴，历史工具可能保存正文 |
 | `Core/InjectionGuard.swift` | 通过 `AXIsSecureTextField` 与 `subrole == AXSecureTextField` 双重检测后禁止展开 | 无法识别的自绘密码框可能漏判 |
+| `Core/TextInjector.swift`、`Core/InsertionStrategy.swift` | Rex + 鼠须管简体的组字提交，配对发送左 Shift | 依赖 `Shift_L: commit_code`；只处理已核实的标点和小写字母前缀，提交后必须重新验证原位置 |
 | `Core/TextInjector.swift` | 清除输入法组合（`discardMarkedText`）后固定等待 5ms 再尝试替换；键盘写入后固定等待 20ms 再移动光标 | 固定延时，极端慢速输入法可能仍错位 |
 | `Core/EventController.swift` | 无触发字符的即时匹配只删除 `缩写长度 - 1`，由拦截的按键补全语义 | 与触发字符路径的删除数量不同，改动时需同时验证两条路径 |
 | `Core/EventController.swift` | `isInjecting` 期间用户按键放行并取消剩余步骤，避免注入被自身吞掉 | 已删除的前缀不会自动恢复 |
