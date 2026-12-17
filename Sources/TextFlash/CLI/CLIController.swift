@@ -1,4 +1,5 @@
 import Foundation
+import ApplicationServices
 #if DEBUG
 import CoreGraphics
 #endif
@@ -100,7 +101,7 @@ enum CLIController {
                 exit(0)
             }
             if arguments == ["--e2e-permissions"] {
-                finishE2EDriver(EventController.shared.checkPermission() && CGPreflightPostEventAccess() ? 0 : 2)
+                finishE2EDriver(AXIsProcessTrusted() && CGPreflightPostEventAccess() ? 0 : 2)
             }
             if arguments.count == 3, arguments[0] == "--e2e-desktop" {
                 if ["settings", "manage"].contains(arguments[1]), let pid = pid_t(arguments[2]) {

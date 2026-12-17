@@ -27,6 +27,7 @@ struct PasteboardBackup {
 
     enum Result { case posted, unavailable, restoreFailed }
 
+    @MainActor
     func paste(_ text: String, on board: NSPasteboard, send: () -> Bool,
                onRestoreFailure: @escaping () -> Void) -> Result {
         guard board.changeCount == generation else { return .unavailable }

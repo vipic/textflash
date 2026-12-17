@@ -38,7 +38,7 @@ extension EventController {
         case focusChanged, allowed, allowedDirectLookup, allowedNoAXFocus, allowedAXWindow
     }
 
-    static func focusRefusal(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> FocusCheck? {
+    nonisolated static func focusRefusal(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> FocusCheck? {
         if secureInput { return .secureInput }
         if attribute == .secure || subrole == .secure { return .secureField }
         if attribute == .unknown { return .unknownSecureAttribute }
@@ -48,12 +48,12 @@ extension EventController {
         return nil
     }
 
-    static func permitsInjection(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
+    nonisolated static func permitsInjection(role: String?, secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
         focusRefusal(role: role, secureInput: secureInput, attribute: attribute, subrole: subrole) == nil
     }
 
     // 自绘编辑区可能只暴露标准窗口。仅用窗口校验焦点，不能对它写 AXSelectedText。
-    static func permitsWindowInjection(role: String?, subrole: String?,
+    nonisolated static func permitsWindowInjection(role: String?, subrole: String?,
                                        secureInput: Bool, attribute: AXProtection) -> Bool {
         role == kAXWindowRole as String
             && subrole == kAXStandardWindowSubrole as String && !secureInput && attribute == .clear

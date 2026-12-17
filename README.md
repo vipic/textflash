@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/macOS-13.0%2B-blue" alt="macOS 13.0+">
+  <img src="https://img.shields.io/badge/macOS-14.0%2B-blue" alt="macOS 14.0+">
   <img src="https://img.shields.io/badge/Swift-6.0-orange" alt="Swift 6.0">
   <a href="https://github.com/vipic/textflash/releases"><img src="https://img.shields.io/github/v/release/vipic/textflash" alt="GitHub Release"></a>
 </p>
@@ -182,7 +182,7 @@ mise run release -- 1.2.3
 mise run release-auto
 ```
 
-发布产物会写入 `dist/`。默认使用稳定代码签名证书 `Nekutai`（可通过 `CODESIGN_IDENTITY` 覆盖）；不支持 ad-hoc 回退。
+`mise run build:app` 仅组装签名 App。正式制品写入 `dist/v<版本>/`，`publish` 只上传当前提交已验收、摘要匹配的 DMG 和校验文件，不重新构建。默认使用稳定代码签名证书 `Nekutai`（可通过 `CODESIGN_IDENTITY` 覆盖）；不支持 ad-hoc 回退。
 发布始终强制执行 `mise run check`；本地脏工作区验收需显式传入 `--allow-dirty`，该参数不能用于正式发布。
 
 发布到 GitHub Releases：

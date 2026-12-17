@@ -40,7 +40,7 @@ actual_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$pli
 
 actual_min_system="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")" \
   || fail "无法读取 LSMinimumSystemVersion"
-[[ "$actual_min_system" == "13.0" ]] \
+[[ "$actual_min_system" == "14.0" ]] \
   || fail "最低系统版本不符：$actual_min_system"
 
 actual_ui_element="$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")" \

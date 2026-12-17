@@ -6,7 +6,7 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 // MARK: - SQLite 数据库管理（纯 Swift，无第三方依赖）
 
 /// 使用系统内置 SQLite3，NSRecursiveLock 线程安全
-final class DatabaseManager {
+final class DatabaseManager: @unchecked Sendable {
     static let shared = DatabaseManager()
 
     private let lock = NSRecursiveLock()

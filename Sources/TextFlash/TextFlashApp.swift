@@ -514,15 +514,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 from: result.downloadURL,
                 expectedSize: result.downloadSize,
                 onProgress: { [weak hostingView, notes, currentVersion, latestVersion, weak window] progress in
-                    DispatchQueue.main.async {
-                        hostingView?.rootView = UpdateView(
-                            state: .downloading(progress: progress),
-                            releaseNotes: notes,
-                            currentVersion: currentVersion,
-                            latestVersion: latestVersion,
-                            onCancel: { [weak window] in window?.close() }
-                        )
-                    }
+                    hostingView?.rootView = UpdateView(
+                        state: .downloading(progress: progress),
+                        releaseNotes: notes,
+                        currentVersion: currentVersion,
+                        latestVersion: latestVersion,
+                        onCancel: { [weak window] in window?.close() }
+                    )
                 }
             )
 

@@ -54,14 +54,14 @@ extension EventController {
                             systemStatus: status, ownerIsFront: ownerIsFront)
     }
 
-    static func panelWindow<Window>(focused: Window?, status: AXError, candidates: [Window]) -> Window? {
+    nonisolated static func panelWindow<Window>(focused: Window?, status: AXError, candidates: [Window]) -> Window? {
         if status == .success { return focused }
         guard status == .noValue || status == .attributeUnsupported, candidates.count == 1 else { return nil }
         return candidates.first
     }
 
     // 空数组没有第 0 项。仅在范围错误时查询子项数，正常路径不增加 AX 调用。
-    static func readPanelChildren(limit: Int, read: (Int) -> AXError, count: (inout Int) -> AXError) -> AXError {
+    nonisolated static func readPanelChildren(limit: Int, read: (Int) -> AXError, count: (inout Int) -> AXError) -> AXError {
         guard limit > 0 else { return .noValue }
         let result = read(limit)
         guard result == .illegalArgument else { return result }
@@ -72,11 +72,11 @@ extension EventController {
         return read(min(available, limit))
     }
 
-    static func isSearchControl(role: String?) -> Bool {
+    nonisolated static func isSearchControl(role: String?) -> Bool {
         role == kAXComboBoxRole as String || role == kAXSearchFieldSubrole as String
     }
 
-    static func permitsSearchControl(role: String?, focused: Bool, selectionWritable: Bool,
+    nonisolated static func permitsSearchControl(role: String?, focused: Bool, selectionWritable: Bool,
                                      secureInput: Bool, attribute: AXProtection, subrole: AXProtection) -> Bool {
         isSearchControl(role: role) && focused && selectionWritable &&
             !secureInput && attribute == .clear && subrole == .clear
@@ -94,11 +94,11 @@ extension EventController {
             && (focused as? Bool) == true
     }
 
-    static func canSearchWindow(isPanel: Bool, role: String?) -> Bool {
+    nonisolated static func canSearchWindow(isPanel: Bool, role: String?) -> Bool {
         isPanel || role == kAXMenuItemRole as String
     }
 
-    static func skipResultBranch(_ role: String) -> Bool {
+    nonisolated static func skipResultBranch(_ role: String) -> Bool {
         [kAXTableRole, kAXListRole, kAXOutlineRole, kAXMenuRole, kAXMenuItemRole].contains(role)
     }
 
@@ -128,7 +128,7 @@ extension EventController {
         case recheck(AXUIElement?)
     }
 
-    static func matchesMenuCaret(snapshot: AXInsertionSnapshot, prefixLength: Int) -> Bool {
+    nonisolated static func matchesMenuCaret(snapshot: AXInsertionSnapshot, prefixLength: Int) -> Bool {
         guard prefixLength > 0, let range = snapshot.selectedRange else { return false }
         return range.length == 0 && range.location == prefixLength && snapshot.characterCount == prefixLength
     }
@@ -380,7 +380,7 @@ extension EventController {
         case missing
     }
 
-    static func permitsMissingFocus(system: AXError, direct: AXError, secureInput: Bool) -> Bool {
+    nonisolated static func permitsMissingFocus(system: AXError, direct: AXError, secureInput: Bool) -> Bool {
         system == .noValue && direct == .noValue && !secureInput
     }
 

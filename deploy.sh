@@ -64,7 +64,8 @@ echo "✅ .app bundle 已更新: $APP_DIR"
 
 # 6. 版本号（semver: tag-dev+hash）和 git hash
 DEPLOY_HASH=$(cd "$PROJECT_DIR" && git rev-parse --short HEAD)
-LATEST_TAG=$(cd "$PROJECT_DIR" && git describe --tags --abbrev=0 2>/dev/null || echo "0.1.0")
+BUILD_NUMBER=$(git -C "$PROJECT_DIR" rev-list --count HEAD)
+LATEST_TAG=$("$PROJECT_DIR/scripts/next_version.sh" --current)
 LATEST_TAG="${LATEST_TAG#v}"
 DEV_VERSION="${LATEST_TAG}-dev+${DEPLOY_HASH}"
 
@@ -86,11 +87,11 @@ if [ ! -f "$CONTENTS/Info.plist" ]; then
     <key>CFBundleDisplayName</key>
     <string>$APP_NAME Dev</string>
     <key>CFBundleVersion</key>
-    <string>$DEPLOY_HASH</string>
+    <string>$BUILD_NUMBER</string>
     <key>CFBundleShortVersionString</key>
     <string>$DEV_VERSION</string>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -106,7 +107,7 @@ else
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.nekutai.textflash.dev" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleName '$APP_NAME Dev'" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName '$APP_NAME Dev'" "$CONTENTS/Info.plist" 2>/dev/null
-    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${DEPLOY_HASH}" "$CONTENTS/Info.plist" 2>/dev/null
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$CONTENTS/Info.plist" 2>/dev/null
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${DEV_VERSION}" "$CONTENTS/Info.plist" 2>/dev/null
 fi
 echo "✅ 版本号已注入: $DEV_VERSION"

@@ -10,7 +10,7 @@
 - 新增按应用或场景写死的兼容逻辑时同步定制化清单，并优先考虑现有可配置入口。
 - 修改后先运行 `mise tasks`，统一执行 `mise run check`；涉及真实文本注入、权限或更新安装时补做对应人工验收。
 
-<!-- workspace-policy:start hash=9536b348744a -->
+<!-- workspace-policy:start hash=e90bd860b67a -->
 ## 跨项目统一规则
 
 以下区块由私有 `workspace-meta` 生成；项目专属规则请写在区块外。
@@ -59,12 +59,12 @@
 
 ### macOS 应用
 
-- [SWIFT-001] 使用 SwiftPM executable（swift-tools 6.0）和既有脚本组装应用，不新增 Xcode project。
+- [SWIFT-001] 使用 SwiftPM executable（Swift Tools 6.0、Swift 6 语言模式）和既有脚本组装应用，不新增 Xcode project。新应用默认 macOS 14，保留已有产品明确的最低系统要求。
 - [SWIFT-002] 保持 Nekutai 自签名链路与 `com.nekutai.*` bundle id，严禁 ad-hoc 签名。
 
 ### macOS 发布
 
-- [SWIFT-003] 正式发布以 `version:current` 查询当前版本，`version:next` 按提交计算下一 SemVer；`release` 只构建并验收签名 DMG，`publish` 才发布 GitHub Release。标签、制品与 App 版本必须一致；保留既有 bundle ID 与签名身份。新增 shell 脚本纳入 `lint:scripts`。
+- [SWIFT-003] `version:current` 与 `version:next` 输出裸 SemVer，Git 标签加 v，构建号使用 Git 提交数。`build:app` 只组装签名 App；`release` 构建并验收最终 DMG；`publish` 只上传当前提交已验收、版本与 SHA-256 匹配的原制品，禁止重新构建。保留既有 bundle ID 与签名身份。新增 shell 脚本纳入 `lint:scripts`。
 - [SWIFT-004] 正式发布必须验收最终 DMG：挂载后复制 App 到隔离临时目录，校验 bundle id、版本、关键资源与非 ad-hoc 签名，并完成真实启动冒烟；任一步失败都停止发布。
 - [SWIFT-005] 发布说明从上一个正式标签到目标提交生成，保留逐条用户可见变更；release、tag 与同版本制品不得静默覆盖。
 

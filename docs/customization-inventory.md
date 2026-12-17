@@ -15,7 +15,7 @@
 | `Utils/UpdateChecker.swift` | 更新源写死 GitHub 仓库 `vipic/textflash`，只取第一个 `.dmg` 资产 | 换仓库或改用其他分发方式需改代码 |
 | `Utils/UpdateInstallScriptBuilder.swift` | 安装脚本写死 bundle id `com.nekutai.textflash`，并要求当前与候选 App 的 designated requirement 一致 | 证书轮换造成 requirement 变化时不能自动更新，需从正式发布页手动下载核验 |
 | `Utils/AppVersionInfo.swift` | 生成值 `0.0.0-dev` 视为占位，显示回退到 bundle 版本，再回退 `0.1.0` | 占位字符串变更会影响 `MenuBarManager`、`UpdateChecker` 的开发版判定 |
-| `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=13.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh`、`ExpansionSuccess.wav` | 调整资源或最低系统版本要同步脚本与验收 |
+| `release.sh`、`scripts/verify_release.sh` | 产物契约写死：bundle id、`LSMinimumSystemVersion=14.0`、`LSUIElement=true`、`AppIcon.icns`、`Tools/textflash-backup.sh`、`Tools/textflash-restore.sh`、`ExpansionSuccess.wav` | 调整资源或最低系统版本要同步脚本与验收 |
 
 ## 按场景定制
 

@@ -24,6 +24,7 @@ extension Notification.Name {
 /// EventController.shared.stop()
 /// ```
 ///
+@MainActor
 public final class EventController {
     // MARK: - Singleton
 
@@ -195,7 +196,7 @@ public final class EventController {
     public func requestPermission() -> Bool {
         guard !checkPermission() else { return true }
 
-        let options = [kAXTrustedCheckOptionPrompt.takeRetainedValue(): true] as CFDictionary
+        let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
         let trustedAfterPrompt = AXIsProcessTrustedWithOptions(options)
         return trustedAfterPrompt || AXIsProcessTrusted()
     }
@@ -232,7 +233,10 @@ public final class EventController {
             callback: { (proxy, type, event, refcon) -> Unmanaged<CGEvent>? in
                 guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
                 let controller = Unmanaged<EventController>.fromOpaque(refcon).takeUnretainedValue()
-                return controller.handleKeyboardEvent(proxy: proxy, type: type, event: event)
+                let forward = MainActor.assumeIsolated {
+                    controller.handleKeyboardEvent(proxy: proxy, type: type, event: event) != nil
+                }
+                return forward ? Unmanaged.passUnretained(event) : nil
             },
             userInfo: userInfo
         ) else {
@@ -249,7 +253,7 @@ public final class EventController {
             return false
         }
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
 
         // 启用 tap
         CGEvent.tapEnable(tap: tap, enable: true)
@@ -428,7 +432,7 @@ public final class EventController {
         return true
     }
 
-    static func resetsBuffer(keyCode: Int64) -> Bool {
+    nonisolated static func resetsBuffer(keyCode: Int64) -> Bool {
         // Esc、前向删除、Home/End、翻页及方向键。Tab/Return 仍可参与触发。
         [53, 115, 116, 117, 119, 121, 123, 124, 125, 126].contains(keyCode)
     }

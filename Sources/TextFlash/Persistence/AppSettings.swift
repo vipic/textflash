@@ -80,7 +80,7 @@ enum AppPreferences {
     }()
 
     static var isIsolated: Bool { isolatedSuite != nil }
-    static let defaults = isolatedSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    static var defaults: UserDefaults { isolatedSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
 }
 
 enum AppSettingsKeys {

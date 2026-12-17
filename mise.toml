@@ -12,7 +12,7 @@ run = "swift test -Xswiftc -DDISABLE_PREVIEWS"
 
 [tasks."lint:scripts"]
 description = "Check shell scripts for syntax errors"
-run = "bash -n deploy.sh && bash -n release.sh && bash -n scripts/next_version.sh && bash -n scripts/generate_release_notes.sh && bash -n scripts/check_design_tokens.sh && bash -n scripts/diagnostics.sh && bash -n scripts/lib/command_log.sh && bash -n scripts/lib/signing.sh && bash -n scripts/lib/e2e_report.sh && bash -n scripts/verify_release.sh && bash -n scripts/release_smoke.sh && bash -n Sources/TextFlash/Resources/Tools/textflash-backup.sh && bash -n Sources/TextFlash/Resources/Tools/textflash-restore.sh && bash -n Tests/Scripts/e2e_report_test.sh && bash -n Tests/Scripts/user_e2e.sh && bash -n Tests/Scripts/user_e2e_isolated.sh && bash -n Tests/Scripts/restore_behavior_test.sh && bash -n Tests/Scripts/release_gate_test.sh && bash -n .mise/tasks/release && bash -n .mise/tasks/release-auto && bash -n .mise/tasks/publish"
+run = "bash -n deploy.sh && bash -n release.sh && bash -n scripts/next_version.sh && bash -n scripts/generate_release_notes.sh && bash -n scripts/check_design_tokens.sh && bash -n scripts/diagnostics.sh && bash -n scripts/lib/command_log.sh && bash -n scripts/lib/signing.sh && bash -n scripts/lib/release_version.sh && bash -n scripts/lib/e2e_report.sh && bash -n scripts/verify_release.sh && bash -n scripts/release_smoke.sh && bash -n Sources/TextFlash/Resources/Tools/textflash-backup.sh && bash -n Sources/TextFlash/Resources/Tools/textflash-restore.sh && bash -n Tests/Scripts/e2e_report_test.sh && bash -n Tests/Scripts/user_e2e.sh && bash -n Tests/Scripts/user_e2e_isolated.sh && bash -n Tests/Scripts/restore_behavior_test.sh && bash -n Tests/Scripts/release_gate_test.sh && bash -n .mise/tasks/release && bash -n .mise/tasks/release-auto && bash -n .mise/tasks/publish"
 
 [tasks.e2e]
 description = "Run unattended TextFlash E2E tests and write a report"
@@ -54,6 +54,10 @@ run = [
   "mise run test",
   "mise run build:release",
 ]
+
+[tasks."build:app"]
+description = "组装并签名正式 App，不安装、不启动"
+run = 'bash release.sh "$(scripts/next_version.sh --current)" --app-only'
 
 [tasks.deploy]
 description = "Deploy the debug app to ~/Applications/TextFlash Dev.app"

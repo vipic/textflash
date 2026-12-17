@@ -4,6 +4,7 @@ import OSLog
 /// 展开成功提示音——播放随应用打包的自制音效，不依赖系统音效名称。
 ///
 /// 只在主线程调用；`EventController` 的写入完成回调已经位于主队列。
+@MainActor
 enum ExpansionSound {
     private static let resourceName = "ExpansionSuccess"
     private static let resourceExtension = "wav"

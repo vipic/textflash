@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 import OSLog
 
-final class UpdateChecker {
+// 仅持有不可变配置和线程安全的 URLSession、UserDefaults。
+final class UpdateChecker: @unchecked Sendable {
     static let shared = UpdateChecker()
     fileprivate static let maxDownloadBytes: Int64 = 300 * 1024 * 1024
     static let maxUpdateErrorBytes = 2 * 1024
@@ -104,7 +105,7 @@ final class UpdateChecker {
         defaults.object(forKey: lastCheckKey) as? Date
     }
 
-    func downloadBinary(from urlString: String, expectedSize: Int, onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> UpdateWorkspace {
+    func downloadBinary(from urlString: String, expectedSize: Int, onProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async throws -> UpdateWorkspace {
         guard let url = URL(string: urlString) else {
             throw UpdateError.invalidURL
         }
@@ -115,7 +116,15 @@ final class UpdateChecker {
         let delegate = StreamingDownloadDelegate(expectedSize: expectedSize, onProgress: onProgress)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         return try await withTaskCancellationHandler {
-            try await delegate.download(from: url, using: session)
+            let workspace = try await delegate.download(from: url, using: session)
+            do {
+                try await UpdateIntegrity.verifyDownload(workspace.dmg, from: url, size: expectedSize)
+                try Task.checkCancellation()
+                return workspace
+            } catch {
+                workspace.discard()
+                throw error
+            }
         } onCancel: {
             session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
         }
@@ -265,8 +274,9 @@ struct UpdateWorkspace {
     }
 }
 
-private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate {
-    private let onProgress: (@Sendable (Double) -> Void)?
+// 每次下载独占实例，响应和完成回调在 URLSession 的串行代理队列中执行。
+private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let onProgress: (@MainActor @Sendable (Double) -> Void)?
     private let expectedSize: Int
     private var lastProgress = 0.0
     private var totalBytesWritten: Int64 = 0
@@ -277,7 +287,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
     private var didReceiveSuccessfulResponse = false
     private var didFinish = false
 
-    init(expectedSize: Int, onProgress: (@Sendable (Double) -> Void)?) {
+    init(expectedSize: Int, onProgress: (@MainActor @Sendable (Double) -> Void)?) {
         self.expectedSize = expectedSize
         self.onProgress = onProgress
     }
@@ -347,7 +357,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
         }
 
         lastProgress = progress
-        onProgress?(progress)
+        DispatchQueue.main.async { [onProgress] in onProgress?(progress) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -365,7 +375,7 @@ private final class StreamingDownloadDelegate: NSObject, URLSessionDataDelegate 
             return
         }
 
-        onProgress?(1.0)
+        DispatchQueue.main.async { [onProgress] in onProgress?(1.0) }
         finish(with: workspace)
     }
 
