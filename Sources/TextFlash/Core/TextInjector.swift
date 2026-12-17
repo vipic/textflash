@@ -40,10 +40,11 @@ extension EventController {
         }
     }
 
-    private func replace(_ job: Replacement) {
+    private func replace(_ job: Replacement, recheckingPrefix: Bool = false) {
         let target = job.target
         guard canContinueInjection(to: target, beforeDeletion: true) else { return endInjection() }
         guard let field = target.element, !target.windowOnly else {
+            if recheckingPrefix { return endInjection() }
             return typeReplacement(job)
         }
         let web = target.menuPrefixLength != nil || isElementInWebView(field)
@@ -55,6 +56,19 @@ extension EventController {
             subrole: axStringAttribute(field, kAXSubroleAttribute as CFString) ?? "", web: web)
         let before = axInsertionSnapshot(of: field)
         let check: PrefixCheck = web ? .unavailable : prefixCheck(field, before, job.prefix)
+        // 输入法组字时 AX 光标可能晚于按键更新。仅在尚未修改控件时异步复核一次，
+        // 不允许从已知不匹配退化为不可读时的盲退格。
+        if recheckingPrefix {
+            guard case .verified = check else {
+                recordDelivery(.prefixMismatch)
+                return endInjection()
+            }
+        } else if check == .mismatch, before.selectedRange?.length == 0, !job.prefix.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35)) { [weak self] in
+                self?.replace(job, recheckingPrefix: true)
+            }
+            return
+        }
         var writable = DarwinBoolean(false)
         let canWrite = !web && hasWritableSelection(field)
             && AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &writable) == .success

@@ -25,7 +25,13 @@ enum PrefixCheck: Equatable {
         let range = NSRange(location: selection.location - length, length: length)
         if length > 0 {
             guard let value = read(range) else { return .unavailable }
-            guard value.utf16.elementsEqual(prefix.utf16) else { return .mismatch }
+            // 匹配缓冲已归一化中文标点，但输入法写入控件的可能仍是全角标点。
+            // 只接受相同 UTF-16 长度与匹配器已有的映射，不能扩大删除范围。
+            guard value.utf16.count == length else { return .mismatch }
+            if !value.utf16.elementsEqual(prefix.utf16) {
+                let normalized = String(value.map(EventController.normalizedMatchingCharacter))
+                guard normalized.utf16.elementsEqual(prefix.utf16) else { return .mismatch }
+            }
         }
         return .verified(range)
     }

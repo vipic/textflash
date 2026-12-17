@@ -27,7 +27,7 @@ CGEvent tap（cgAnnotatedSessionEventTap，订阅 keyDown 和鼠标按下，后�
   → 检查 Secure Event Input 和 AX 文本框角色，记录原前台进程及焦点元素
   → 主队列展开变量，得到文本与 {cursor} 偏移
   → discardMarkedText()（清输入法组合）+ 5ms 等待
-  → 核对可读取的缩写前缀，选择直接替换或模拟退格
+  → 用与匹配器相同的中文标点规则核对可读取的等长缩写前缀，选择直接替换或模拟退格
   → 直接替换使用 AX 选区，模拟退格后使用 Unicode 或用户指定的粘贴
   → 按设置播放内置提示音（打包音效，默认开启）
   → 直接替换优先用 UTF-16 选区定位 {cursor}，键盘路径延迟 20ms 发送左箭头
@@ -44,7 +44,7 @@ CGEvent tap（cgAnnotatedSessionEventTap，订阅 keyDown 和鼠标按下，后�
 | 条件 | 行为 |
 | --- | --- |
 | 仅有窗口或焦点双路无值 | 仅使用进程定向 Unicode |
-| 非网页控件有选区、光标越界或可读取前缀与缩写不符 | 停止，避免误删 |
+| 非网页控件有选区、光标越界或可读取前缀与缩写不符 | 有选区时停止；无选区且非空前缀不匹配时，尚未写入前允许等待 35 ms 复核一次。必须仍是原焦点且完整前缀验证通过，否则停止，不盲退格 |
 | 已确认文本控件，用户指定粘贴 | `PasteboardBackup` 完整复制所有项目和类型，最多 8 MiB。投递带标记的 ⌘V，300ms 后按 changeCount 恢复。无法备份或粘贴前有新复制时使用 Unicode |
 | 旧 Unicode 列表、临时降级、网页或缺少选区读写能力 | 模拟退格后等待字符数 × 每字符延迟（默认 5ms，最多 10 秒），原生选区可观测时核对退格结果 |
 | 其余可验证控件 | 只通过 AXStringForRange 读取缩写范围，核对后设置 AXSelectedTextRange 再写入 AXSelectedText |

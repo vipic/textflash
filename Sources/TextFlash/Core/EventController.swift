@@ -390,7 +390,7 @@ public final class EventController {
             sampleInitialFocus(route: route, bundleID: info.bundleID)
         }
         let char = Character(scalar)
-        let matchingChar = normalizedMatchingCharacter(char)
+        let matchingChar = Self.normalizedMatchingCharacter(char)
 
         // 触发字符检查
         if triggerCharacters.contains(matchingChar) {
@@ -477,7 +477,7 @@ public final class EventController {
     }
 
     // MARK: - Trigger Handling
-    private func normalizedMatchingCharacter(_ character: Character) -> Character {
+    nonisolated static func normalizedMatchingCharacter(_ character: Character) -> Character {
         switch character {
         case "，":
             return ","

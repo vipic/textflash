@@ -21,7 +21,7 @@
 
 | 位置 | 当前做法 | 已知限制 |
 | --- | --- | --- |
-| `Core/EventController.swift` | 把中文标点 `，。？、` 归一为 `, . ? \` 参与触发字符匹配 | 属于输入法场景定制，规则固定不可配置 |
+| `Core/EventController.swift`、`Core/InsertionStrategy.swift` | 把中文标点 `，。？、` 归一为 `, . ? \`，用于按键匹配及等长前缀复核 | 属于输入法场景定制，规则固定不可配置 |
 | `Core/TextInjector.swift` | 退格后等待 `min(10 秒, 退格数 × 每字符延迟)`，默认每字符 5ms，允许设为 0 | 仅模拟退格生效；可通过 CLI 配置字段 `deletionSettleDelayPerCharacter` 调整 |
 | `Core/EventController.swift` | 按 [Electron 辅助功能接口](https://www.electronjs.org/docs/latest/tutorial/accessibility) 请求浮窗接收进程提供控件树 | 只检查支持 `AXManualAccessibility` 的进程，连续输入时同一接收进程五秒内只检查一次。应用可能异步提供控件，仍需复核焦点和安全状态 |
 | `Core/FocusResolver.swift` | 非激活浮窗按系统焦点与实际进程复核，仅向确认的普通文本框或聚焦且选区可写的搜索控件展开。主窗口和浮窗中的菜单项只允许在同一窗口复核一次，跳过菜单分支，网页优先查询最多 4 个文本控件。菜单项代理焦点时只允许同窗唯一的可编辑候选，退格前复核非空前缀长度和末尾光标，退格后复核同一控件身份 | 双路无值时只在接收进程的焦点窗口或唯一窗口内查找聚焦文本框（最多 20 个节点，15 毫秒预算，子项范围错误时按实际数量重试），窗口本身不授权写入 |

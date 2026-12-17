@@ -18,6 +18,26 @@ private typealias Snapshot = EventController.AXInsertionSnapshot
             == .verified(NSRange(location: 8, length: 0)))
 }
 
+@Test func chinesePunctuationUsesTheSameRulesForMatchingAndReplacement() {
+    let before = Snapshot(characterCount: 6, selectedRange: CFRange(location: 6, length: 0))
+    for (typed, abbreviation) in [("，e", ",em"), (",e", ",em"), ("。e", ".em"), ("？e", "?em"), ("、e", "\\em")] {
+        let matcher = SnippetMatcher()
+        matcher.insert(abbreviation: abbreviation, expansion: "example")
+        let buffer = String((typed + "m").map(EventController.normalizedMatchingCharacter))
+        let match = matcher.match(in: buffer)
+        #expect(match?.abbreviation == abbreviation)
+        let prefix = String(abbreviation.dropLast())
+        let check = PrefixCheck.inspect(before, prefix: prefix) { range in
+            #expect(range == NSRange(location: 4, length: 2))
+            return typed
+        }
+        #expect(check == .verified(NSRange(location: 4, length: 2)))
+    }
+    for different in ["，x", "，Ｅ", "。e", "，em", "，"] {
+        #expect(PrefixCheck.inspect(before, prefix: ",e") { _ in different } == .mismatch)
+    }
+}
+
 @Test func invalidSelectionNeverReadsPrefix() {
     for range in [CFRange(location: 1, length: 0), CFRange(location: 3, length: 1), CFRange(location: 5, length: 0)] {
         let before = Snapshot(characterCount: 4, selectedRange: range)
