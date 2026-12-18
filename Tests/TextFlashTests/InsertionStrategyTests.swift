@@ -38,15 +38,33 @@ private typealias Snapshot = EventController.AXInsertionSnapshot
     }
 }
 
-@Test func rexCompositionRequiresVerifiedPunctuationAndSquirrel() {
-    func expected(_ prefix: String, app: String = "com.superlogical.rex",
+@Test func compositionRequiresStableCaretAndVerifiedPunctuation() {
+    func sample(_ location: Int, count: Int?, length: Int = 0) -> SquirrelComposition? {
+        let snapshot = Snapshot(characterCount: count, selectedRange: CFRange(location: location, length: length))
+        return SquirrelComposition(prefix: ",e", snapshot: snapshot, inputSource: "im.rime.inputmethod.Squirrel.Hans",
+                                   punctuation: PrefixCheck.inspect(snapshot, prefix: ",") { _ in "，" })
+    }
+    let first = sample(9, count: 10)
+    #expect(first != nil)
+    #expect(first == sample(9, count: 10))
+    #expect(first != sample(8, count: 10))
+    #expect(first != sample(9, count: 11))
+    #expect(first != sample(9, count: nil))
+    #expect(sample(9, count: 10, length: 1) == nil)
+    #expect(sample(0, count: 10) == nil)
+}
+
+@Test func compositionRequiresVerifiedPunctuationAndSquirrel() {
+    func expected(_ prefix: String,
                   source: String? = "im.rime.inputmethod.Squirrel.Hans",
                   check: PrefixCheck = .verified(NSRange(location: 8, length: 1))) -> NSRange? {
-        RexComposition.expectedRange(bundleID: app, inputSource: source, prefix: prefix, punctuation: check)
+        let snapshot = Snapshot(characterCount: nil, selectedRange: CFRange(location: 9, length: 0))
+        return SquirrelComposition(prefix: prefix, snapshot: snapshot, inputSource: source,
+                                   punctuation: check)?.expectedRange
     }
     #expect(expected(",e") == NSRange(location: 8, length: 2))
     #expect(expected(",abc") == NSRange(location: 8, length: 4))
-    #expect(expected(",e", app: "com.sublimetext.4") == nil)
+    #expect(expected(",e", check: .verified(NSRange(location: 7, length: 1))) == nil)
     #expect(expected(",e", source: "com.apple.keylayout.ABC") == nil)
     #expect(expected(",e", source: nil) == nil)
     #expect(expected(",e", check: .mismatch) == nil)

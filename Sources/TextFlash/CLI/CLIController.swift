@@ -13,7 +13,6 @@ struct TextFlashConfigBackup: Codable, Equatable {
     var deletionSettleDelayPerCharacter: Double?
     var triggerMatchingMode: String?
     var launchAtLogin: Bool?
-    var unicodeInputBundleIDs: [String]?
     var excludedBundleIDs: [String]?
 }
 
@@ -78,7 +77,7 @@ enum CLIController {
       TextFlash --help                              显示本帮助
 
     导出的配置包含：语言、替换时序（删除等待毫秒数）、触发匹配模式、开机启动、
-    Unicode 输入应用 Bundle ID、排除应用 Bundle ID。
+    排除应用 Bundle ID。
     辅助功能授权由 macOS 按机器管理，无法迁移，不包含在配置中。
 
     示例：
@@ -299,7 +298,6 @@ enum CLIController {
             deletionSettleDelayPerCharacter: DeletionDelay.effectiveValue(defaults.object(forKey: AppSettingsKeys.deletionDelay) as? Double),
             triggerMatchingMode: defaults.string(forKey: AppSettingsKeys.triggerMatchingMode) ?? TriggerMatchingMode.anywhere.rawValue,
             launchAtLogin: LoginItemController.isEnabled,
-            unicodeInputBundleIDs: defaults.stringArray(forKey: AppSettingsKeys.unicodeInputBundleIDs) ?? [],
             excludedBundleIDs: defaults.stringArray(forKey: AppSettingsKeys.excludedBundleIDs) ?? []
         )
         let encoder = JSONEncoder()
@@ -324,7 +322,6 @@ enum CLIController {
             || config.deletionSettleDelayPerCharacter != nil
             || config.triggerMatchingMode != nil
             || config.launchAtLogin != nil
-            || config.unicodeInputBundleIDs != nil
             || config.excludedBundleIDs != nil
         guard fieldsPresent else {
             throw CLIError.invalidImport("未识别到任何配置字段")
@@ -362,9 +359,6 @@ enum CLIController {
             } catch {
                 warnings.append("设置开机启动失败：\(error.localizedDescription)")
             }
-        }
-        if let ids = config.unicodeInputBundleIDs {
-            defaults.set(ids.sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
         }
         if let ids = config.excludedBundleIDs {
             defaults.set(ids.sorted(), forKey: AppSettingsKeys.excludedBundleIDs)

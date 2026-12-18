@@ -121,7 +121,6 @@ func cliParseExportSnippetsWithOutputFlag(_ option: [String]) {
         deletionSettleDelayPerCharacter: 35,
         triggerMatchingMode: "boundary",
         launchAtLogin: true,
-        unicodeInputBundleIDs: ["com.apple.Terminal", "com.microsoft.VSCode"],
         excludedBundleIDs: ["com.apple.loginwindow"]
     )
     let data = try JSONEncoder().encode(config)
@@ -156,8 +155,7 @@ func configImportRejectsOutOfRangeDeletionDelays(_ delay: Double) throws {
 @Test func configBackupDecodesPartialJSON() throws {
     let json = """
     {
-      "triggerMatchingMode": "boundary",
-      "unicodeInputBundleIDs": ["com.apple.Terminal"]
+      "triggerMatchingMode": "boundary"
     }
     """
     let decoded = try JSONDecoder().decode(TextFlashConfigBackup.self, from: Data(json.utf8))
@@ -165,8 +163,12 @@ func configImportRejectsOutOfRangeDeletionDelays(_ delay: Double) throws {
     #expect(decoded.deletionSettleDelayPerCharacter == nil)
     #expect(decoded.triggerMatchingMode == "boundary")
     #expect(decoded.launchAtLogin == nil)
-    #expect(decoded.unicodeInputBundleIDs == ["com.apple.Terminal"])
     #expect(decoded.excludedBundleIDs == nil)
+}
+
+@Test func configImportRejectsUnknownFieldsAlone() {
+    let data = Data(#"{"obsoleteField":[]}"#.utf8)
+    #expect(throws: CLIError.self) { try CLIController.decodeConfigForImport(data) }
 }
 
 @Test func configBackupIgnoresUnknownKeys() throws {
@@ -191,6 +193,5 @@ func configImportRejectsOutOfRangeDeletionDelays(_ delay: Double) throws {
     #expect(decoded.deletionSettleDelayPerCharacter == nil)
     #expect(decoded.triggerMatchingMode == nil)
     #expect(decoded.launchAtLogin == nil)
-    #expect(decoded.unicodeInputBundleIDs == nil)
     #expect(decoded.excludedBundleIDs == nil)
 }

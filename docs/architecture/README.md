@@ -45,12 +45,12 @@ CGEvent tap（cgAnnotatedSessionEventTap，订阅 keyDown 和鼠标按下，后�
 | --- | --- |
 | 仅有窗口或焦点双路无值 | 仅使用进程定向 Unicode |
 | 非网页控件有选区、光标越界或可读取前缀与缩写不符 | 有选区时停止；无选区且非空前缀不匹配时，尚未写入前允许等待 35 ms 复核一次。必须仍是原焦点且完整前缀验证通过，否则停止，不盲退格 |
-| Rex 主窗口文本区 + 鼠须管简体，复核仍不匹配 | 仅当光标前能核实起始标点、其余前缀是小写 ASCII 字母且未按住修饰键时，向原进程定向发送左 Shift 提交编码，60 ms 后复核输入源、焦点及安全状态并配对切回。完整前缀必须在预期范围内读回，否则停止；不发送回车，不再重试 |
+| 非网页主窗口文本区 + 鼠须管简体，复核仍不匹配 | 不按应用 ID 判断。仅当两次检查均无选区、光标位置和字符数（如可读）稳定、均能核实光标前的起始标点、其余前缀是小写 ASCII 字母且未按住修饰键时，向原进程定向发送左 Shift 提交编码，60 ms 后复核输入源、焦点及安全状态并配对切回。完整前缀必须在预期范围内读回，否则停止；不发送回车，不再重试 |
 | 已确认文本控件，用户指定粘贴 | `PasteboardBackup` 完整复制所有项目和类型，最多 8 MiB。投递带标记的 ⌘V，300ms 后按 changeCount 恢复。无法备份或粘贴前有新复制时使用 Unicode |
-| 旧 Unicode 列表、临时降级、网页或缺少选区读写能力 | 模拟退格后等待字符数 × 每字符延迟（默认 5ms，最多 10 秒），原生选区可观测时核对退格结果 |
+| 临时降级、网页或缺少选区读写能力 | 模拟退格后等待字符数 × 每字符延迟（默认 5ms，最多 10 秒），原生选区可观测时核对退格结果 |
 | 其余可验证控件 | 只通过 AXStringForRange 读取缩写范围，核对后设置 AXSelectedTextRange 再写入 AXSelectedText |
 
-AX 写入后校验预期 UTF-16 光标及原本可读的字符数，必要时延迟 60ms 复核。明确不支持写入且选区仍在时可用 Unicode 覆盖；无法确认时不补写，原选区仍在则尝试恢复光标。`CompatibilityStore` 按 bundle ID、构建版本、角色、子角色及网页环境在内存中避开 AX 30 分钟，最多 128 项，不改写旧列表。
+AX 写入后校验预期 UTF-16 光标及原本可读的字符数，必要时延迟 60ms 复核。明确不支持写入且选区仍在时可用 Unicode 覆盖；无法确认时不补写，原选区仍在则尝试恢复光标。`CompatibilityStore` 按 bundle ID、构建版本、角色、子角色及网页环境在内存中避开 AX 30 分钟，最多 128 项。
 
 Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp，经 `postToPid` 发送到原进程；退格和光标移动也定向投递。这样可避免键盘事件被全局投递到另一应用；系统不提供同一进程内把键盘事件与 AX 焦点原子绑定的接口。
 
@@ -93,7 +93,6 @@ Unicode 注入实现为一次 `CGEvent.keyboardSetUnicodeString` keyDown + keyUp
 | `TextFlashTriggerMatchingMode` | `anywhere` / `boundary` |
 | `TextFlashPlayExpansionSound` | 展开成功后是否播放内置提示音，默认开启 |
 | `TextFlashExcludedBundleIDs` | 排除应用 bundle id 列表 |
-| `TextFlashUnicodeBundleIDs` | 保留旧 Unicode 列表（含历史学习结果） |
 | `TextFlashPasteBundleIDs` | 用户指定粘贴的应用，默认空，不通过 CLI 配置导入导出 |
 | `TextFlashLastUpdateCheck` | 上次检查更新时间（24 小时间隔） |
 | `TextFlashAvailableUpdateTag` | 最近发现的新版本；当前正式版更旧时显示菜单栏标记 |
@@ -106,7 +105,7 @@ Bundle id 列表在写入前排序；应用排除列表变更时，界面根据�
 `CLIController` 复用同一套数据库与设置：
 
 - `export snippets` / `import snippets`：与 GUI 共用 `SnippetBackup.encode`，输出 `prettyPrinted + sortedKeys`；导入前同样创建备份。
-- `export config` / `import config`：字段全部可选（`language`、`deletionSettleDelayPerCharacter`、`triggerMatchingMode`、`launchAtLogin`、`unicodeInputBundleIDs`、`excludedBundleIDs`）；全部字段缺失视为无效文件；无效枚举值跳过并在 stderr 输出警告。
+- `export config` / `import config`：字段全部可选（`language`、`deletionSettleDelayPerCharacter`、`triggerMatchingMode`、`launchAtLogin`、`excludedBundleIDs`）；全部字段缺失视为无效文件；无效枚举值跳过并在 stderr 输出警告。
 
 辅助功能授权由 macOS TCC 按代码身份管理，不属于可迁移数据。
 
@@ -145,7 +144,7 @@ Bundle id 列表在写入前排序；应用排除列表变更时，界面根据�
 - 开发和正式构建都使用稳定代码签名（默认 `Nekutai`），禁止 ad-hoc 回退；TCC 授权依赖稳定代码身份。
 - Event tap source 与相关 Timer 使用 common run-loop mode，避免菜单跟踪、拖拽期间漏事件。
 - 注入事件使用 private event source 并带 `SNIP` 标记，避免自触发。
-- 默认只在能确认焦点是普通 `AXTextField` / `AXTextArea`、AX 安全检查未报错且系统 Secure Event Input 未开启时展开。系统 AX 查询未返回焦点时，只对仍在前台的同一进程直接查询，返回元素后仍须验证 PID、角色和安全状态，双路无值与标准窗口按上文兼容策略处理；跨进程浮窗须由系统焦点元素与目标进程直接查询指向同一元素，或在系统焦点仍指向前台或无值时，由按键接收进程直接返回明确标记为聚焦的普通文本框。不得向背后应用回退，第三方进程冲突时停止。主窗口和浮窗报告 AXMenuItem 时，只在对应窗口查找一次并重新验证目标；遇到网页区域优先按文本框类型查询，跳过结果菜单；组合框和搜索控件还需明确聚焦且选区可写。每次复核保持前台 PID、目标 PID 和元素身份一致。Unicode 兼容列表不绕过这条规则；TextFlash 自身窗口完全放行。
+- 默认只在能确认焦点是普通 `AXTextField` / `AXTextArea`、AX 安全检查未报错且系统 Secure Event Input 未开启时展开。系统 AX 查询未返回焦点时，只对仍在前台的同一进程直接查询，返回元素后仍须验证 PID、角色和安全状态，双路无值与标准窗口按上文兼容策略处理；跨进程浮窗须由系统焦点元素与目标进程直接查询指向同一元素，或在系统焦点仍指向前台或无值时，由按键接收进程直接返回明确标记为聚焦的普通文本框。不得向背后应用回退，第三方进程冲突时停止。主窗口和浮窗报告 AXMenuItem 时，只在对应窗口查找一次并重新验证目标；遇到网页区域优先按文本框类型查询，跳过结果菜单；组合框和搜索控件还需明确聚焦且选区可写。每次复核保持前台 PID、目标 PID 和元素身份一致。TextFlash 自身窗口完全放行。
 - 权限不足时给用户可见引导，不在启动时反复弹系统授权框。
 - 更新安装前校验 bundle id、版本与 designated requirement；替换失败必须恢复旧 App。
 - 新增按应用写死的兼容逻辑时同步更新定制化清单，并优先提供可配置入口。

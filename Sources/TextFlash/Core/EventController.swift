@@ -84,15 +84,6 @@ public final class EventController {
         set { AppPreferences.defaults.set(newValue.sorted(), forKey: AppSettingsKeys.pasteBundleIDs) }
     }
 
-    public var unicodeBundleIDs: Set<String> {
-        get {
-            Set(AppPreferences.defaults.stringArray(forKey: AppSettingsKeys.unicodeInputBundleIDs) ?? [])
-        }
-        set {
-            AppPreferences.defaults.set(Array(newValue).sorted(), forKey: AppSettingsKeys.unicodeInputBundleIDs)
-        }
-    }
-
     // MARK: - Public API
 
     /// 启动全局键盘事件监听。返回 false 表示权限不足（静默失败，不弹窗）。

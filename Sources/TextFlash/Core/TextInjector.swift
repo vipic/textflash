@@ -41,7 +41,7 @@ extension EventController {
     }
 
     private enum PrefixStage: Equatable {
-        case initial, recheck, committed(NSRange)
+        case initial, recheck(SquirrelComposition?), committed(NSRange)
     }
 
     private func replace(_ job: Replacement, stage: PrefixStage = .initial) {
@@ -60,6 +60,12 @@ extension EventController {
             subrole: axStringAttribute(field, kAXSubroleAttribute as CFString) ?? "", web: web)
         let before = axInsertionSnapshot(of: field)
         let check: PrefixCheck = web ? .unavailable : prefixCheck(field, before, job.prefix)
+        func compositionCandidate() -> SquirrelComposition? {
+            guard check == .mismatch, key.role == kAXTextAreaRole as String,
+                  !target.route.isPanel else { return nil }
+            return SquirrelComposition(prefix: job.prefix, snapshot: before, inputSource: currentInputSourceID(),
+                                       punctuation: prefixCheck(field, before, String(job.prefix.prefix(1))))
+        }
         // 输入法组字时 AX 光标可能晚于按键更新。仅在尚未修改控件时异步复核一次，
         // 不允许从已知不匹配退化为不可读时的盲退格。
         switch stage {
@@ -68,18 +74,18 @@ extension EventController {
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }
-        case .recheck:
+        case .recheck(let candidate):
             guard case .verified = check else {
-                if check == .mismatch, target.bundleID == "com.superlogical.rex",
-                   key.role == kAXTextAreaRole as String, !target.route.isPanel,
-                   commitRexComposition(job, field: field, before: before) { return }
+                if let candidate, candidate == compositionCandidate(),
+                   commitComposition(job, candidate: candidate) { return }
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }
         case .initial:
             if check == .mismatch, before.selectedRange?.length == 0, !job.prefix.isEmpty {
+                let candidate = compositionCandidate()
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35)) { [weak self] in
-                    self?.replace(job, stage: .recheck)
+                    self?.replace(job, stage: .recheck(candidate))
                 }
                 return
             }
@@ -90,7 +96,7 @@ extension EventController {
             && writable.boolValue
         let strategy = InsertionStrategy.choose(
             hasField: true, pasteEnabled: pasteBundleIDs.contains(target.bundleID),
-            forceUnicode: unicodeBundleIDs.contains(target.bundleID) || compatibility.prefersUnicode(key),
+            forceUnicode: compatibility.prefersUnicode(key),
             web: web, writable: canWrite, prefix: check)
         switch strategy {
         case .cancel:
@@ -112,32 +118,29 @@ extension EventController {
         return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
     }
 
-    // 左 Shift 是鼠须管的提交编码键。只向原终端发送修饰键，不发送回车，
+    // 左 Shift 是鼠须管的提交编码键。只向原进程发送修饰键，不发送回车，
     // 也不假定提交成功：必须在原位置读回完整缩写前缀后才能进入普通替换流程。
-    private func commitRexComposition(_ job: Replacement, field: AXUIElement, before: AXInsertionSnapshot) -> Bool {
-        let sourceID = currentInputSourceID()
-        guard let expected = RexComposition.expectedRange(
-            bundleID: job.target.bundleID, inputSource: sourceID, prefix: job.prefix,
-            punctuation: prefixCheck(field, before, String(job.prefix.prefix(1)))),
-            postRexShift(to: job.target) else { return false }
+    private func commitComposition(_ job: Replacement, candidate: SquirrelComposition) -> Bool {
+        guard postSquirrelShift(to: job.target) else { return false }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(60)) { [weak self] in
             guard let self else { return }
             // commit_code 同时切换中英文。配对切回，再次检查完整前缀后才能删除。
-            guard self.currentInputSourceID() == sourceID, self.postRexShift(to: job.target) else {
+            guard self.postSquirrelShift(to: job.target) else {
                 return self.endInjection()
             }
-            self.replace(job, stage: .committed(expected))
+            self.replace(job, stage: .committed(candidate.expectedRange))
         }
         return true
     }
 
-    private func postRexShift(to target: InjectionTarget) -> Bool {
+    private func postSquirrelShift(to target: InjectionTarget) -> Bool {
         let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
         guard CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty,
             let source = CGEventSource(stateID: .privateState),
             let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: true),
             let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: false),
-            canContinueInjection(to: target, beforeDeletion: true) else { return false }
+            canContinueInjection(to: target, beforeDeletion: true),
+            currentInputSourceID() == SquirrelComposition.sourceID else { return false }
         down.flags = .maskShift
         up.flags = []
         for event in [down, up] {
