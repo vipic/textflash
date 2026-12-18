@@ -639,10 +639,13 @@ public final class EventController {
                 let app = FocusedApplicationInfo(runningApp: runningApp),
                 !app.isTextFlash
             else { return }
-            self.stateLock.lock()
-            self.resetInput()
-            self.lastNonTextFlashApplication = app
-            self.stateLock.unlock()
+            // 通知已指定主队列，同步重置以免后续按键先被处理。
+            MainActor.assumeIsolated {
+                self.stateLock.lock()
+                defer { self.stateLock.unlock() }
+                self.resetInput()
+                self.lastNonTextFlashApplication = app
+            }
         }
     }
 

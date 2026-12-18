@@ -130,6 +130,7 @@ final class UpdateChecker: @unchecked Sendable {
         }
     }
 
+    @MainActor
     func applyUpdate(in workspace: UpdateWorkspace, expectedVersion: String) throws {
         var handedOff = false
         defer { if !handedOff { workspace.discard() } }
