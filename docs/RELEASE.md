@@ -51,7 +51,7 @@ mise run version:next      # 根据提交计算下一个版本
 4. **去除调试符号**：`strip -S`，记录前后体积。
 5. **组装 `.app`**：二进制、`AppIcon.icns`、资源包、`Tools/*.sh`（赋可执行位）、手写 Info.plist（bundle id `com.nekutai.textflash`、版本、`LSMinimumSystemVersion=14.0`、`LSUIElement=true`、辅助功能说明）。
 6. **签名与验收**：`codesign --force --deep --sign <身份>`，随后 `scripts/verify_release.sh` 检查文件齐全、版本、bundle id、最低系统版本、LSUIElement、`codesign --verify --deep --strict`，并拒绝 ad-hoc 签名。
-7. **DMG 打包与烟测**：`hdiutil` 创建可写镜像 → 隐藏挂载 → `scripts/layout_dmg.m` 直接写入卷内背景图引用及图标布局，不打开 Finder 窗口 → 校验 `.DS_Store` 与背景文件存在 → 卸载 → 转 UDZO → `hdiutil verify` → 生成 `.sha256` → `scripts/release_smoke.sh`。
+7. **DMG 打包与烟测**：`hdiutil` 创建 HFS+ 可写镜像 → 隐藏挂载 → `scripts/layout_dmg.m` 直接写入卷内背景图引用及图标布局，不打开 Finder 窗口 → 校验 `.DS_Store` 与背景文件存在 → 卸载 → 转 UDZO → `hdiutil verify` → 生成 `.sha256` → `scripts/release_smoke.sh`。
 8. **发布（可选）**：`--publish` 时用 `scripts/generate_release_notes.sh` 生成说明，打 annotated tag，`git push --atomic origin <验收提交>:refs/heads/main refs/tags/<tag>`，再 `gh release create` 上传 DMG 与校验文件；任一步失败回滚本地（和已推送的）标签，不覆盖既有制品。
 
 编译完成后恢复 `Version.generated.swift` 的原始内容；中途失败由退出处理恢复，并卸载残留卷、清理本次暂存目录。
