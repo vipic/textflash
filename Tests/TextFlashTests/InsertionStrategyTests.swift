@@ -39,9 +39,9 @@ private typealias Snapshot = EventController.AXInsertionSnapshot
 }
 
 @Test func compositionRequiresStableCaretAndVerifiedPunctuation() {
-    func sample(_ location: Int, count: Int?, length: Int = 0) -> SquirrelComposition? {
+    func sample(_ location: Int, count: Int?, length: Int = 0) -> PendingComposition? {
         let snapshot = Snapshot(characterCount: count, selectedRange: CFRange(location: location, length: length))
-        return SquirrelComposition(prefix: ",e", snapshot: snapshot, inputSource: "im.rime.inputmethod.Squirrel.Hans",
+        return PendingComposition(prefix: ",e", snapshot: snapshot,
                                    punctuation: PrefixCheck.inspect(snapshot, prefix: ",") { _ in "，" })
     }
     let first = sample(9, count: 10)
@@ -49,24 +49,30 @@ private typealias Snapshot = EventController.AXInsertionSnapshot
     #expect(first == sample(9, count: 10))
     #expect(first != sample(8, count: 10))
     #expect(first != sample(9, count: 11))
-    #expect(first != sample(9, count: nil))
+    #expect(sample(9, count: nil) == nil)
     #expect(sample(9, count: 10, length: 1) == nil)
     #expect(sample(0, count: 10) == nil)
 }
 
-@Test func compositionRequiresVerifiedPunctuationAndSquirrel() {
+@Test func compositionDeletesOnlyVerifiedPunctuation() throws {
+    let before = Snapshot(characterCount: 10, selectedRange: CFRange(location: 9, length: 0))
     func expected(_ prefix: String,
-                  source: String? = "im.rime.inputmethod.Squirrel.Hans",
-                  check: PrefixCheck = .verified(NSRange(location: 8, length: 1))) -> NSRange? {
-        let snapshot = Snapshot(characterCount: nil, selectedRange: CFRange(location: 9, length: 0))
-        return SquirrelComposition(prefix: prefix, snapshot: snapshot, inputSource: source,
-                                   punctuation: check)?.expectedRange
+                  check: PrefixCheck = .verified(NSRange(location: 8, length: 1))) -> PendingComposition? {
+        PendingComposition(prefix: prefix, snapshot: before, punctuation: check)
     }
-    #expect(expected(",e") == NSRange(location: 8, length: 2))
-    #expect(expected(",abc") == NSRange(location: 8, length: 4))
+    #expect(expected(",e")?.pendingLetters == 1)
+    let candidate = try #require(expected(",abc"))
+    #expect(candidate.pendingLetters == 3)
+    #expect(candidate.punctuationRange == NSRange(location: 8, length: 1))
+    let check = PrefixCheck.verified(candidate.punctuationRange)
+    #expect(candidate.isUnchanged(before, punctuation: check))
+    #expect(!candidate.isUnchanged(before, punctuation: .unavailable))
+    #expect(!candidate.isUnchanged(before, punctuation: .mismatch))
+    let deleted = Snapshot(characterCount: 9, selectedRange: CFRange(location: 8, length: 0))
+    #expect(!candidate.isUnchanged(deleted, punctuation: .verified(NSRange(location: 7, length: 1))))
+    #expect(deleted.confirmsReplacement(of: candidate.punctuationRange, before: before, insertedLength: 0))
+    #expect(!before.confirmsReplacement(of: candidate.punctuationRange, before: before, insertedLength: 0))
     #expect(expected(",e", check: .verified(NSRange(location: 7, length: 1))) == nil)
-    #expect(expected(",e", source: "com.apple.keylayout.ABC") == nil)
-    #expect(expected(",e", source: nil) == nil)
     #expect(expected(",e", check: .mismatch) == nil)
     #expect(expected(",e", check: .unavailable) == nil)
     for prefix in ["", ",", "e", "ab", ",1", ",E", ",中", ",e "] {

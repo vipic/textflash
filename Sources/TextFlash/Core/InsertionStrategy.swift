@@ -37,21 +37,27 @@ enum PrefixCheck: Equatable {
     }
 }
 
-// AX 可能看不到预编辑串。两次采样都只能核实同一位置的起始标点时，才尝试提交。
-struct SquirrelComposition: Equatable {
-    static let sourceID = "im.rime.inputmethod.Squirrel.Hans"
-    let expectedRange: NSRange
-    private let characterCount: Int?
+// AX 可能看不到预编辑串。可删除的已上屏文本始终只有核实过的一个标点。
+struct PendingComposition: Equatable {
+    let punctuationRange: NSRange
+    let pendingLetters: Int
+    private let characterCount: Int
 
     init?(prefix: String, snapshot: EventController.AXInsertionSnapshot,
-          inputSource: @autoclosure () -> String?, punctuation: @autoclosure () -> PrefixCheck) {
+          punctuation: @autoclosure () -> PrefixCheck) {
         guard let caret = snapshot.selectedRange, caret.length == 0, caret.location > 0,
+              let count = snapshot.characterCount, caret.location <= count,
               let first = prefix.first, ",.?\\".contains(first), prefix.count > 1,
               prefix.dropFirst().utf8.allSatisfy({ (97...122).contains($0) }),
-              inputSource() == Self.sourceID,
               punctuation() == .verified(NSRange(location: caret.location - 1, length: 1)) else { return nil }
-        expectedRange = NSRange(location: caret.location - 1, length: prefix.utf16.count)
-        characterCount = snapshot.characterCount
+        punctuationRange = NSRange(location: caret.location - 1, length: 1)
+        pendingLetters = prefix.utf8.count - 1
+        characterCount = count
+    }
+
+    func isUnchanged(_ snapshot: EventController.AXInsertionSnapshot, punctuation: PrefixCheck) -> Bool {
+        snapshot.characterCount == characterCount && punctuation == .verified(punctuationRange)
+            && snapshot.matches(NSRange(location: NSMaxRange(punctuationRange), length: 0))
     }
 }
 

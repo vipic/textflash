@@ -41,7 +41,7 @@ extension EventController {
     }
 
     private enum PrefixStage: Equatable {
-        case initial, recheck(SquirrelComposition?), committed(NSRange)
+        case initial, recheck(PendingComposition?), punctuation(PendingComposition)
     }
 
     private func replace(_ job: Replacement, stage: PrefixStage = .initial) {
@@ -49,6 +49,9 @@ extension EventController {
         guard canContinueInjection(to: target, beforeDeletion: true) else { return endInjection() }
         guard let field = target.element, !target.windowOnly else {
             if stage != .initial { return endInjection() }
+#if DEBUG
+            recordInsertionProbe("strategy=unicode · noField")
+#endif
             return typeReplacement(job)
         }
         let web = target.menuPrefixLength != nil || isElementInWebView(field)
@@ -60,24 +63,39 @@ extension EventController {
             subrole: axStringAttribute(field, kAXSubroleAttribute as CFString) ?? "", web: web)
         let before = axInsertionSnapshot(of: field)
         let check: PrefixCheck = web ? .unavailable : prefixCheck(field, before, job.prefix)
-        func compositionCandidate() -> SquirrelComposition? {
+        lazy var selectionWritable = hasWritableSelection(field)
+#if DEBUG
+        // 仅在匹配后、事件回调外查询。标记范围不可读不代表当前没有组字。
+        let phase: ProbePhase = switch stage {
+        case .initial: .initial
+        case .recheck: .recheck
+        case .punctuation: .punctuation
+        }
+        var marker: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(field, "AXTextInputMarkedTextMarkerRange" as CFString, &marker)
+        recordInsertionProbe(Self.insertionProbe(phase, role: key.role, subrole: key.subrole, web: web,
+                                                 snapshot: before, selectionWritable: selectionWritable,
+                                                 marked: status, hasMarker: marker != nil, prefix: check))
+#endif
+        func compositionCandidate() -> PendingComposition? {
             guard check == .mismatch, key.role == kAXTextAreaRole as String,
-                  !target.route.isPanel else { return nil }
-            return SquirrelComposition(prefix: job.prefix, snapshot: before, inputSource: currentInputSourceID(),
-                                       punctuation: prefixCheck(field, before, String(job.prefix.prefix(1))))
+                  !target.route.isPanel, !selectionWritable, activeInputMethod() != nil else { return nil }
+            return PendingComposition(prefix: job.prefix, snapshot: before,
+                                      punctuation: prefixCheck(field, before, String(job.prefix.prefix(1))))
         }
         // 输入法组字时 AX 光标可能晚于按键更新。仅在尚未修改控件时异步复核一次，
         // 不允许从已知不匹配退化为不可读时的盲退格。
         switch stage {
-        case .committed(let expected):
-            guard check == .verified(expected) else {
+        case .punctuation(let candidate):
+            guard !selectionWritable, candidate.isUnchanged(before, punctuation: check) else {
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }
         case .recheck(let candidate):
             guard case .verified = check else {
-                if let candidate, candidate == compositionCandidate(),
-                   commitComposition(job, candidate: candidate) { return }
+                if let candidate, candidate == compositionCandidate() {
+                    return clearComposition(job, field: field, candidate: candidate)
+                }
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }
@@ -91,13 +109,16 @@ extension EventController {
             }
         }
         var writable = DarwinBoolean(false)
-        let canWrite = !web && hasWritableSelection(field)
+        let canWrite = !web && selectionWritable
             && AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &writable) == .success
             && writable.boolValue
         let strategy = InsertionStrategy.choose(
             hasField: true, pasteEnabled: pasteBundleIDs.contains(target.bundleID),
             forceUnicode: compatibility.prefersUnicode(key),
             web: web, writable: canWrite, prefix: check)
+#if DEBUG
+        recordInsertionProbe("strategy=\(strategy) · axReplaceWritable=\(canWrite)")
+#endif
         switch strategy {
         case .cancel:
             recordDelivery(.prefixMismatch)
@@ -112,43 +133,44 @@ extension EventController {
         }
     }
 
-    private func currentInputSourceID() -> String? {
+    // 只区分输入法与普通键盘布局，不依赖品牌或具体输入源 ID。
+    private func activeInputMethod() -> TISInputSource? {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
-        return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
+              let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return nil }
+        let type = Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue()
+        guard type == kTISTypeKeyboardInputMode || type == kTISTypeKeyboardInputMethodWithoutModes ||
+              type == kTISTypeKeyboardInputMethodModeEnabled else { return nil }
+        return source
     }
 
-    // 左 Shift 是鼠须管的提交编码键。只向原进程发送修饰键，不发送回车，
-    // 也不假定提交成功：必须在原位置读回完整缩写前缀后才能进入普通替换流程。
-    private func commitComposition(_ job: Replacement, candidate: SquirrelComposition) -> Bool {
-        guard postSquirrelShift(to: job.target) else { return false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(60)) { [weak self] in
-            guard let self else { return }
-            // commit_code 同时切换中英文。配对切回，再次检查完整前缀后才能删除。
-            guard self.postSquirrelShift(to: job.target) else {
-                return self.endInjection()
-            }
-            self.replace(job, stage: .committed(candidate.expectedRange))
-        }
-        return true
-    }
-
-    private func postSquirrelShift(to target: InjectionTarget) -> Bool {
+    private func clearComposition(_ job: Replacement, field: AXUIElement, candidate: PendingComposition) {
+        guard let source = activeInputMethod() else { return endInjection() }
+        let punctuation = String(job.prefix.prefix(1))
         let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
-        guard CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty,
-            let source = CGEventSource(stateID: .privateState),
-            let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: true),
-            let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Shift), keyDown: false),
-            canContinueInjection(to: target, beforeDeletion: true),
-            currentInputSourceID() == SquirrelComposition.sourceID else { return false }
-        down.flags = .maskShift
-        up.flags = []
-        for event in [down, up] {
-            event.type = .flagsChanged
-            event.setIntegerValueField(.eventSourceUserData, value: Self.injectionTag)
-            event.postToPid(target.pid)
+        func step(remaining: Int, settling: Bool = false) {
+            guard canContinueInjection(to: job.target, beforeDeletion: true),
+                  let current = activeInputMethod(), CFEqual(current, source),
+                  CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty else {
+                return endInjection()
+            }
+            let snapshot = axInsertionSnapshot(of: field)
+            let check = prefixCheck(field, snapshot, punctuation)
+            guard candidate.isUnchanged(snapshot, punctuation: check) else {
+                recordDelivery(.prefixMismatch)
+                return endInjection()
+            }
+            // 一次只发一个退格。若退格触及已上屏文本，立即停止，不再补删或补写。
+            if remaining > 0 {
+                guard postKey(51, to: job.target.pid) else { return endInjection() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30)) { step(remaining: remaining - 1) }
+            } else if !settling {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { step(remaining: 0, settling: true) }
+            } else {
+                let tail = Replacement(target: job.target, prefix: punctuation, text: job.text, cursorBack: job.cursorBack)
+                replace(tail, stage: .punctuation(candidate))
+            }
         }
-        return true
+        step(remaining: candidate.pendingLetters)
     }
 
     // 只请求光标前缩写所占的 UTF-16 区间，不读取整个 AXValue。
@@ -244,7 +266,7 @@ extension EventController {
                 return endInjection()
             }
             let check = prefixCheck(field, current, job.prefix)
-            if case .committed(let expected) = stage, check != .verified(expected) {
+            if case .punctuation(let candidate) = stage, !candidate.isUnchanged(current, punctuation: check) {
                 recordDelivery(.prefixMismatch)
                 return endInjection()
             }

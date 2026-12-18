@@ -69,6 +69,21 @@ func missingFocusRequiresTwoNoValueResultsAndNonsecureInput() {
 }
 
 #if DEBUG
+@MainActor @Test func insertionProbeRedactsCustomRolesAndDistinguishesMissingMarkers() {
+    func probe(_ status: AXError, web: Bool = false) -> String {
+        EventController.insertionProbe(.initial, role: "private-role", subrole: "private-subrole", web: web,
+                                       snapshot: .init(characterCount: 7, selectedRange: CFRange(location: 4, length: 0)),
+                                       selectionWritable: true, marked: status, hasMarker: status == .success,
+                                       prefix: .unavailable)
+    }
+    let line = probe(.attributeUnsupported)
+    #expect(!line.contains("private"))
+    #expect(line.contains("selection=4:0"))
+    #expect(line.contains("marked=unsupported prefix=unavailable"))
+    #expect(probe(.noValue).contains("marked=noValue"))
+    #expect(probe(.success, web: true).contains("marked=present prefix=skipped"))
+}
+
 @Test func diagnosticsKeepBoundedOrderedStages() {
     var history = EventController.DiagnosticHistory()
     for key in 1...80 { history.append(key: key, detail: "noMatch") }

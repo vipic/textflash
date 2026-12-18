@@ -536,6 +536,7 @@ public final class EventController {
 
 #if DEBUG
     private var diagnosticKeyCount = 0
+
     struct DiagnosticHistory {
         static let capacity = 80
         private(set) var lines: [String] = []
@@ -556,6 +557,37 @@ public final class EventController {
         "AXButton", "AXMenu", "AXMenuItem", "AXPopUpButton", "AXLink", "AXRadioButton",
         "AXCheckBox", "AXDialog", "AXSheet", "AXBrowser", "AXTabGroup", "AXToolbar"
     ]
+
+    enum ProbePhase: String { case initial, recheck, punctuation }
+
+    static func insertionProbe(_ phase: ProbePhase, role: String, subrole: String, web: Bool,
+                               snapshot: AXInsertionSnapshot, selectionWritable: Bool,
+                               marked: AXError, hasMarker: Bool, prefix: PrefixCheck) -> String {
+        // 不输出应用提供的任意字符串、组字标记对象或前缀内容。
+        func label(_ value: String) -> String {
+            value.isEmpty ? "-" : (reportedRoles.contains(value) ? value : "other")
+        }
+        let selection = snapshot.selectedRange.map { "\($0.location):\($0.length)" } ?? "?"
+        let count = snapshot.characterCount.map(String.init) ?? "?"
+        let marker: String = switch marked {
+        case .success: hasMarker ? "present" : "empty"
+        case .noValue: "noValue"
+        case .attributeUnsupported: "unsupported"
+        default: "error(\(marked.rawValue))"
+        }
+        let result: String = switch prefix {
+        case .verified: "verified"
+        case .mismatch: "mismatch"
+        case .unavailable: web ? "skipped" : "unavailable"
+        }
+        return "\(phase.rawValue) · \(label(role))/\(label(subrole)) web=\(web) · selection=\(selection) "
+            + "writable=\(selectionWritable) count=\(count) · marked=\(marker) prefix=\(result)"
+    }
+
+    func recordInsertionProbe(_ probe: String) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        history.append(key: diagnosticKeyCount, detail: probe)
+    }
 
     func recordDiagnosticPanel(visible: Bool) {
         stateLock.lock(); defer { stateLock.unlock() }
